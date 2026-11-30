@@ -249,7 +249,7 @@
     "kind": "object",
     "properties": {
       "timeout": "number",
-      "trigger_price_configuration": "object",
+      "trigger_price_configuration": "string",
       "type": "ref:ActiveOrderSwapStrategyType"
     },
     "required": [
@@ -1098,7 +1098,6 @@
     },
     "required": [
       "created_at",
-      "exchange_id",
       "filled",
       "id",
       "price",
