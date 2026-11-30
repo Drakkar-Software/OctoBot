@@ -54,6 +54,8 @@ def _make_user_input(
 
 
 class FakeTradingModeAlpha:
+    ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT = True
+
     @classmethod
     def get_name(cls) -> str:
         return "FakeTradingModeAlpha"
@@ -88,6 +90,8 @@ class FakeTradingModeAlpha:
 
 
 class FakeTradingModeBeta:
+    ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT = True
+
     @classmethod
     def get_name(cls) -> str:
         return "FakeTradingModeBeta"
@@ -116,6 +120,14 @@ class FakeTradingModeWithoutConfiguredSymbols(FakeTradingModeAlpha):
     @classmethod
     def get_tentacle_config_traded_symbols(cls, trading_config, reference_market):
         return []
+
+
+class FakeTradingModeOptOff(FakeTradingModeAlpha):
+    ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT = False
+
+    @classmethod
+    def get_name(cls) -> str:
+        return "FakeTradingModeOptOff"
 
 
 def _trading_mode_mock(
@@ -283,6 +295,42 @@ class TestGetTradingModeMetaParameters:
         assert p.default is True
         assert p.required is False
         assert "initial portfolio optimization" in p.description.lower()
+
+    def test_enable_initial_portfolio_optimization_default_false_when_mode_disables(self):
+        OpCls = trading_mode_dsl_factory.create_trading_mode_operator(
+            FakeTradingModeOptOff,
+            mock.Mock(),
+            {},
+        )
+        meta_by_name = {
+            parameter.name: parameter for parameter in OpCls.get_trading_mode_meta_parameters()
+        }
+        p = meta_by_name[trading_mode_dsl_factory.ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION]
+        assert p.default is False
+
+    def test_real_dca_and_grid_meta_defaults_match_mode_class(self):
+        import tentacles.Trading.Mode.dca_trading_mode.dca_trading as dca_trading
+        import tentacles.Trading.Mode.grid_trading_mode.grid_trading as grid_trading
+
+        dca_op = trading_mode_dsl_factory.create_trading_mode_operator(
+            dca_trading.DCATradingMode,
+            mock.Mock(),
+            {},
+        )
+        grid_op = trading_mode_dsl_factory.create_trading_mode_operator(
+            grid_trading.GridTradingMode,
+            mock.Mock(),
+            {},
+        )
+        dca_meta = {
+            parameter.name: parameter for parameter in dca_op.get_trading_mode_meta_parameters()
+        }
+        grid_meta = {
+            parameter.name: parameter for parameter in grid_op.get_trading_mode_meta_parameters()
+        }
+        flag = trading_mode_dsl_factory.ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION
+        assert dca_meta[flag].default is False
+        assert grid_meta[flag].default is True
 
 
 class TestCreateTradingModeOperator:
@@ -750,7 +798,9 @@ class TestPreCompute:
             with mock.patch.object(
                 op,
                 "get_computed_value_by_parameter",
-                return_value={},
+                return_value={
+                    trading_mode_dsl_factory.ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION: True,
+                },
             ):
                 with mock.patch.object(
                     op,
@@ -835,7 +885,9 @@ class TestPreCompute:
             with mock.patch.object(
                 op,
                 "get_computed_value_by_parameter",
-                return_value={},
+                return_value={
+                    trading_mode_dsl_factory.ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION: True,
+                },
             ):
                 with mock.patch.object(
                     op,

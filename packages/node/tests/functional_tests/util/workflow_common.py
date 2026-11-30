@@ -50,6 +50,16 @@ SIMULATOR_GRID_TEST_COMMUNITY_USER_ID = sync_server_module.derive_user_id(
 DEFAULT_WORKFLOW_POLL_INTERVAL_SECONDS = 0.5
 DEFAULT_GRID_WORKFLOW_POLL_INTERVAL_SECONDS = DEFAULT_WORKFLOW_POLL_INTERVAL_SECONDS
 
+INITIAL_PORTFOLIO_OPTIMIZATION_LOG_SUBSTRING = "Optimizing initial portfolio for trading mode"
+
+
+def caplog_mentions_initial_portfolio_optimization(caplog) -> bool:
+    return any(
+        INITIAL_PORTFOLIO_OPTIMIZATION_LOG_SUBSTRING in record.getMessage()
+        for record in caplog.records
+    )
+
+
 _XDIST_FUNCTIONAL_TIMEOUT_SCALE = 2.25
 
 

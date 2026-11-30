@@ -26,7 +26,7 @@ export class Order {
     'price': number;
     'quantity': number;
     'filled': number;
-    'exchange_id': string;
+    'exchange_id'?: string;
     'side': Side;
     'type': OrderType;
     'trigger_above'?: boolean;

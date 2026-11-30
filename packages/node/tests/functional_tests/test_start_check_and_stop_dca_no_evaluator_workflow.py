@@ -3,6 +3,7 @@
 
 import asyncio
 import decimal
+import logging
 import mock
 import time
 import typing
@@ -46,7 +47,7 @@ _DCA_MID_RUN_PROTOCOL_STATUSES = (
 
 class TestTriggerTaskDCANoEvaluatorDbosIntegration:
     @pytest.mark.asyncio
-    async def test_trigger_task_dca_simulator_entry_fill_then_stop(self, temp_dbos_scheduler):
+    async def test_trigger_task_dca_simulator_entry_fill_then_stop(self, temp_dbos_scheduler, caplog):
         """
         End-to-end DCA automation lifecycle on the simulator exchange (BTC/USDC + ETH/USDC).
 
@@ -135,6 +136,9 @@ class TestTriggerTaskDCANoEvaluatorDbosIntegration:
                 expected_workflow_id=None,
             )
 
+            caplog.set_level(logging.INFO)
+            caplog.clear()
+
             # Step 2 — Poll until DCA entry baseline: 2 buy ladders per symbol (4 buys), no sells, no trades.
             dca_deadline = time.monotonic() + _T_DCA_SECONDS
             automation_reader_matching: typing.Any = None
@@ -184,6 +188,7 @@ class TestTriggerTaskDCANoEvaluatorDbosIntegration:
                 elems_after_entry
             )
             assert dca_sim_util.is_dca_entry_baseline(buys_entry, sells_entry, trades_entry)
+            assert not workflow_common_module.caplog_mentions_initial_portfolio_optimization(caplog)
             open_orders_after_entry = dca_sim_util.open_order_origins_from_exchange_elements(elems_after_entry)
             for traded_symbol in dca_sim_util.TRADED_SYMBOLS:
                 dca_sim_util.assert_open_buy_ladder_for_symbol(

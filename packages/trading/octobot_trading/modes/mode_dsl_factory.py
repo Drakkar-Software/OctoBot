@@ -304,7 +304,7 @@ class TradingModeOperator(
         )
         if (
             not self.get_last_execution_result(param_by_name)
-            and param_by_name.get(ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION, True)
+            and param_by_name.get(ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION)
         ):
             try:
                 # this is the first execution, optimize initial portfolio
@@ -428,7 +428,8 @@ def create_trading_mode_operator(
                     description="Enable initial portfolio optimization",
                     required=False,
                     type=common_enums.DslValueType.BOOLEAN.value,
-                    default=True),
+                    default=trading_mode_class.ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT,
+                ),
                 dsl_interpreter.OperatorParameter(
                     name=DAG_RESET_TO_ACTION_ID,
                     description="DAG action id to reset to after execution",

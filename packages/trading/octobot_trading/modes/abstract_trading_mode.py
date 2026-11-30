@@ -66,6 +66,7 @@ class AbstractTradingMode(abstract_tentacle.AbstractTentacle):
     ALLOW_CANCEL_BEFORE_BUY_SIGNALS = True  # set False if trade signals from this trading mode should NOT be
     # reordered to process cancel signals first
     SUPPORTS_INITIAL_PORTFOLIO_OPTIMIZATION = False  # set True when self._optimize_initial_portfolio is implemented
+    ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT = True # set False when self.optimize_initial_portfolio should not be called by default when supported
     SUPPORTS_HEALTH_CHECK = False   # set True when self.health_check is implemented
     ENABLE_HEALTH_CHECK = "enable_health_check"
     HEALTH_CHECK_INTERVAL = common_constants.DAYS_TO_SECONDS

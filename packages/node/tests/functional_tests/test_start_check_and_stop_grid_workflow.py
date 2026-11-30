@@ -14,6 +14,7 @@
 #  OctoBot. If not, see https://www.gnu.org/licenses/.
 
 import asyncio
+import logging
 import mock
 import time
 import typing
@@ -58,7 +59,7 @@ _GRID_AUTOMATION_CONFIGURATION_ID = "c3d4e5f6-a7b8-4901-c234-56789abcdef0"
 
 class TestTriggerTaskGridDbosIntegration:
     @pytest.mark.asyncio
-    async def test_trigger_task_grid_simulator_two_iterations_then_stop(self, temp_dbos_scheduler):
+    async def test_trigger_task_grid_simulator_two_iterations_then_stop(self, temp_dbos_scheduler, caplog):
         """
         End-to-end grid automation lifecycle on the simulator exchange.
 
@@ -150,6 +151,10 @@ class TestTriggerTaskGridDbosIntegration:
                 user_action_id=create_user_action.id,
                 expected_workflow_id=None,
             )
+
+            caplog.set_level(logging.INFO)
+            caplog.clear()
+
             # Step 2 — Poll until the simulator grid reaches baseline: 2 open buys, 2 open sells, 1 trade.
             grid_deadline = time.monotonic() + _T_GRID_SECONDS
             automation_reader_matching: typing.Any = None
@@ -206,6 +211,7 @@ class TestTriggerTaskGridDbosIntegration:
                 elems_after_grid
             )
             assert grid_sim_util.is_simulator_grid_baseline_exactly_one_trade(buys_grid, sells_grid, trades_grid)
+            assert workflow_common_module.caplog_mentions_initial_portfolio_optimization(caplog)
 
             assert workflow_row_matching is not None
             await user_action_assertions_module.assert_user_action_selector_completed_automation_create(

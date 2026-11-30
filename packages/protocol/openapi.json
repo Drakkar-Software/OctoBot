@@ -130,7 +130,7 @@
             "$ref": "#/components/schemas/ActiveOrderSwapStrategyType"
           },
           "trigger_price_configuration": {
-            "type": "object"
+            "type": "string"
           },
           "timeout": {
             "type": "number"
@@ -190,7 +190,6 @@
           "price",
           "quantity",
           "filled",
-          "exchange_id",
           "side",
           "type",
           "status",
