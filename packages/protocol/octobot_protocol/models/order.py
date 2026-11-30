@@ -39,7 +39,7 @@ class Order(BaseModel):
     price: Union[StrictFloat, StrictInt]
     quantity: Union[StrictFloat, StrictInt]
     filled: Union[StrictFloat, StrictInt]
-    exchange_id: StrictStr
+    exchange_id: Optional[StrictStr] = None
     side: Side
     type: OrderType
     trigger_above: Optional[StrictBool] = None
