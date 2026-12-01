@@ -274,6 +274,7 @@ class WebInterface(services_interfaces.AbstractWebInterface):
             self._serve_finished = threading.Event()
 
             if self.should_open_web_interface:
+                # Sync webbrowser.open on this thread can block uvicorn bind (especially on Windows).
                 self._open_web_interface_on_browser()
 
             self.started = True
@@ -296,12 +297,10 @@ class WebInterface(services_interfaces.AbstractWebInterface):
         return False
 
     def _open_web_interface_on_browser(self):
-        try:
-            web_util.open_in_background_browser(
-                f"http://{network_module.LOCAL_HOST_IP}:{self.port}"
-            )
-        except Exception as err:
-            self.logger.warning(f"Impossible to open automatically web interface: {err} ({err.__class__.__name__})")
+        web_util.schedule_open_in_background_browser(
+            f"http://{network_module.LOCAL_HOST_IP}:{self.port}",
+            self.logger,
+        )
 
     async def _inner_start(self):
         return self.threaded_start()

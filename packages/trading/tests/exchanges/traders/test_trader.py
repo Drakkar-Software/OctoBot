@@ -451,6 +451,45 @@ class TestTrader:
 
         await stop(exchange_manager)
 
+    async def test_cancel_order_pending_cancel_when_order_auto_sync_disabled(self):
+        _, exchange_manager, trader_inst = await init_default()
+        orders_manager = exchange_manager.exchange_personal_data.orders_manager
+        portfolio_manager = exchange_manager.exchange_personal_data.portfolio_manager
+        portfolio_manager.enable_portfolio_available_update_from_order = True
+
+        limit_buy = BuyLimitOrder(trader_inst)
+        limit_buy.update(
+            order_type=TraderOrderType.BUY_LIMIT,
+            symbol=self.DEFAULT_SYMBOL,
+            current_price=decimal.Decimal("70"),
+            quantity=decimal.Decimal("10"),
+            price=decimal.Decimal("70"),
+        )
+        assert await trader_inst.create_order(limit_buy)
+        quote_available_before_cancel = portfolio_manager.portfolio.portfolio["USDT"].available
+
+        try:
+            trader_inst.simulate = False
+            orders_manager.enable_order_auto_synchronization = False
+            with mock.patch.object(
+                exchange_manager.exchange,
+                "cancel_order",
+                mock.AsyncMock(return_value=OrderStatus.PENDING_CANCEL),
+            ) as cancel_order_mock:
+                assert await trader_inst.cancel_order(
+                    limit_buy,
+                    skip_pending_cancel_status=False,
+                ) is True
+                cancel_order_mock.assert_called_once()
+            assert limit_buy.status is OrderStatus.CANCELED
+            assert limit_buy not in orders_manager.get_open_orders()
+            assert portfolio_manager.portfolio.portfolio["USDT"].available > quote_available_before_cancel
+        finally:
+            trader_inst.simulate = True
+            orders_manager.enable_order_auto_synchronization = True
+
+        await stop(exchange_manager)
+
     async def test_cancel_open_orders_default_symbol(self):
         config, exchange_manager, trader_inst = await init_default()
         orders_manager = exchange_manager.exchange_personal_data.orders_manager

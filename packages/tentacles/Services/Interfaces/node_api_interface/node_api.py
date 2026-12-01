@@ -126,8 +126,16 @@ class NodeApiInterface(services_interfaces.AbstractInterface):
             await scheduler.initialize_scheduler()
         host = self.host
         port = self.port
-        self.app = self.create_app(external_host=self.node_api_service.get_node_external_host())
-        dist_dir_for_log = get_dist_directory()
+        dist_dir = get_dist_directory()
+        if dist_dir and self._should_open_node_ui_in_browser():
+            node_ui_open_url = f"http://{network_module.LOCAL_HOST_IP}:{port}/app"
+        else:
+            node_ui_open_url = None
+        self.app = self.create_app(
+            external_host=self.node_api_service.get_node_external_host(),
+            node_ui_open_url=node_ui_open_url,
+        )
+        dist_dir_for_log = dist_dir
         if dist_dir_for_log is not None:
             dist_log_value = str(dist_dir_for_log)
         else:
@@ -152,9 +160,7 @@ class NodeApiInterface(services_interfaces.AbstractInterface):
         config = uvicorn.Config(self.app, host=host, port=port, log_level="info")
         self.server = uvicorn.Server(config)
         self._serve_finished = threading.Event()
-        dist_dir = get_dist_directory()
-        if dist_dir and self._should_open_node_ui_in_browser():
-            self._open_node_ui_on_browser()
+        # Do not call sync webbrowser.open on this thread before serve(); lifespan schedules a daemon open.
         try:
             self.logger.info("Node API thread: entering uvicorn serve()")
             await self.server.serve()
@@ -190,22 +196,25 @@ class NodeApiInterface(services_interfaces.AbstractInterface):
             return True
 
     def _open_node_ui_on_browser(self):
-        try:
-            web_util.open_in_background_browser(
-                f"http://{network_module.LOCAL_HOST_IP}:{self.port}/app"
-            )
-        except Exception as err:
-            self.logger.warning(
-                f"Impossible to open automatically node web interface: {err} ({err.__class__.__name__})"
-            )
+        web_util.schedule_open_in_background_browser(
+            f"http://{network_module.LOCAL_HOST_IP}:{self.port}/app",
+            self.logger,
+        )
 
     @classmethod
-    def create_app(cls, external_host: str | None = None) -> FastAPI:
+    def create_app(
+        cls,
+        external_host: str | None = None,
+        node_ui_open_url: str | None = None,
+    ) -> FastAPI:
         @asynccontextmanager
         async def lifespan(app: FastAPI):
-            octobot_commons_logging.get_logger("NodeApiInterface").info(
+            node_logger = octobot_commons_logging.get_logger("NodeApiInterface")
+            node_logger.info(
                 "Node API thread: FastAPI lifespan startup (uvicorn accepting requests)",
             )
+            if node_ui_open_url:
+                web_util.schedule_open_in_background_browser(node_ui_open_url, node_logger)
             yield
             # Shutdown: trading signal channel first, then DBOS
             await scheduler.shutdown_scheduler_and_trading_signal_channel()
