@@ -15,7 +15,10 @@
 #  License along with this library.
 
 import os
+import threading
 import webbrowser
+
+import octobot_commons.logging as octobot_commons_logging
 
 
 def open_in_background_browser(url):
@@ -38,3 +41,36 @@ def open_in_background_browser(url):
         if prev_val is not None:
             # restore env variable
             os.environ[term_var] = prev_val
+
+
+def schedule_open_in_background_browser(
+    url: str, logger: octobot_commons_logging.BotLogger
+) -> None:
+    """
+    Open url in a daemon thread so the caller (e.g. uvicorn serve path) is never blocked.
+
+    Sync webbrowser.open can block the calling thread for a long time on Windows when a
+    non-background browser handler is chosen; call this from interface startup instead of
+    open_in_background_browser on the server thread.
+    """
+    def open_task() -> None:
+        try:
+            open_in_background_browser(url)
+            logger.info("Scheduled browser open completed for %s", url)
+        except Exception as err:
+            logger.exception(
+                err,
+                True,
+                f"Impossible to open automatically in browser: {err} ({err.__class__.__name__})",
+            )
+
+    logger.info(
+        "Scheduling browser open at %s",
+        url,
+    )
+    thread = threading.Thread(
+        target=open_task,
+        name="OpenInBackgroundBrowser",
+        daemon=True,
+    )
+    thread.start()
