@@ -26,16 +26,25 @@ import octobot_trading.personal_data.portfolios.portfolio_value_holder as portfo
 
 class FuturesPortfolioValueHolder(portfolio_value_holder.PortfolioValueHolder):   
     def get_holdings_ratio(
-        self, currency, traded_symbols_only=False, include_assets_in_open_orders=False, coins_whitelist=None
+        self,
+        currency,
+        traded_symbols_only=False,
+        include_assets_in_open_orders=False,
+        coins_whitelist=None,
+        use_available: bool = False,
     ) -> typing.Optional[decimal.Decimal]:
         positions_manager = self.portfolio_manager.exchange_manager.exchange_personal_data.positions_manager
         total_portfolio_value: decimal.Decimal = self._get_total_holdings_value(
-            coins_whitelist=coins_whitelist, traded_symbols_only=traded_symbols_only
+            coins_whitelist=coins_whitelist, traded_symbols_only=traded_symbols_only, use_available=use_available,
         )
 
         if currency == self.portfolio_manager.reference_market:
             return self._get_holdings_ratio_from_portfolio(
-                self.portfolio_manager.reference_market, traded_symbols_only=traded_symbols_only, coins_whitelist=coins_whitelist, include_assets_in_open_orders=include_assets_in_open_orders
+                self.portfolio_manager.reference_market,
+                traded_symbols_only=traded_symbols_only,
+                coins_whitelist=coins_whitelist,
+                include_assets_in_open_orders=include_assets_in_open_orders,
+                use_available=use_available,
             )
 
         currency_is_full_symbol = symbol_util.is_symbol(currency)

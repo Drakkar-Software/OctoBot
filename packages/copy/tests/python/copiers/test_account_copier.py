@@ -49,6 +49,12 @@ def _limit_rebalance_order():
     return order
 
 
+class TestAccountCopySettingsDefaults:
+    def test_use_available_holdings_in_holdings_ratio_defaults_false(self):
+        settings = copy_entities.AccountCopySettings()
+        assert settings.use_available_holdings_in_holdings_ratio is False
+
+
 class TestAccountCopierCopyAccount:
     async def _run_copy_account(
         self,

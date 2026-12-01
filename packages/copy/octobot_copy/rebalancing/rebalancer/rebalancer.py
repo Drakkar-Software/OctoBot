@@ -287,7 +287,9 @@ class AbstractRebalancer:
         coins_whitelist: typing.Optional[typing.Iterable] = None,
     ) -> decimal.Decimal:
         return self._exchange_interface.portfolio.get_traded_assets_holdings_value(
-            unit, coins_whitelist
+            unit,
+            coins_whitelist,
+            use_available=self._rebalance_actions_planner.should_use_available_holdings_for_ratios(),
         )
 
     def _get_free_reference_market_holding(self, reference_market: str) -> decimal.Decimal:

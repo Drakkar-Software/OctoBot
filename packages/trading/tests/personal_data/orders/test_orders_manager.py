@@ -415,6 +415,91 @@ async def test_get_orders_to_cancel_from_policies(order_and_exchange_managers):
     assert orders_manager.get_orders_to_cancel_from_policies(two_orders) == two_orders
 
 
+class TestOrdersManagerRemoveOrderInstance:
+    async def test_remove_pending_only_clears_pending_list(self, order_and_exchange_managers):
+        # Filled market path: order never entered self.orders, only pending_creation_orders.
+        orders_manager, _exchange_manager = order_and_exchange_managers
+        trader = _exchange_manager.trader
+        trader.simulate = False
+        pending_order = personal_data.BuyLimitOrder(trader)
+        pending_order.update(
+            order_type=enums.TraderOrderType.BUY_LIMIT,
+            order_id="pending-only-id",
+            symbol=DEFAULT_SYMBOL,
+            current_price=decimal.Decimal("70"),
+            quantity=decimal.Decimal("1"),
+            price=decimal.Decimal("70"),
+            exchange_order_id="pending-exchange-id",
+        )
+        orders_manager.register_pending_creation_order(pending_order)
+        assert orders_manager.pending_creation_orders == [pending_order]
+        assert not orders_manager.has_order(pending_order.order_id)
+
+        orders_manager.remove_order_instance(pending_order)
+
+        assert not orders_manager.pending_creation_orders
+        assert not orders_manager.orders
+
+    async def test_remove_open_order_also_clears_matching_pending(self, order_and_exchange_managers):
+        # Same exchange order can appear in open map and pending list during creation.
+        orders_manager, _exchange_manager = order_and_exchange_managers
+        trader = _exchange_manager.trader
+        trader.simulate = False
+        open_order = personal_data.BuyLimitOrder(trader)
+        open_order.update(
+            order_type=enums.TraderOrderType.BUY_LIMIT,
+            order_id="open-and-pending-id",
+            symbol=DEFAULT_SYMBOL,
+            current_price=decimal.Decimal("70"),
+            quantity=decimal.Decimal("1"),
+            price=decimal.Decimal("70"),
+            exchange_order_id="shared-exchange-id",
+        )
+        await open_order.on_pending_creation()
+        await open_order.on_open()
+        orders_manager._add_order(open_order.order_id, open_order)
+        orders_manager.register_pending_creation_order(open_order)
+        assert orders_manager.has_order(open_order.order_id)
+        assert orders_manager.pending_creation_orders == [open_order]
+
+        orders_manager.remove_order_instance(open_order)
+
+        assert not orders_manager.pending_creation_orders
+        assert not orders_manager.has_order(open_order.order_id)
+
+    async def test_remove_one_pending_leaves_unrelated_pending(self, order_and_exchange_managers):
+        # Removal must only match by association / exchange id, not clear the whole pending list.
+        orders_manager, _exchange_manager = order_and_exchange_managers
+        trader = _exchange_manager.trader
+        trader.simulate = False
+        first_pending = personal_data.BuyLimitOrder(trader)
+        first_pending.update(
+            order_type=enums.TraderOrderType.BUY_LIMIT,
+            order_id="first-pending-id",
+            symbol=DEFAULT_SYMBOL,
+            current_price=decimal.Decimal("70"),
+            quantity=decimal.Decimal("1"),
+            price=decimal.Decimal("70"),
+            exchange_order_id="first-exchange-id",
+        )
+        second_pending = personal_data.SellLimitOrder(trader)
+        second_pending.update(
+            order_type=enums.TraderOrderType.SELL_LIMIT,
+            order_id="second-pending-id",
+            symbol=DEFAULT_SYMBOL,
+            current_price=decimal.Decimal("72"),
+            quantity=decimal.Decimal("1"),
+            price=decimal.Decimal("72"),
+            exchange_order_id="second-exchange-id",
+        )
+        orders_manager.register_pending_creation_order(first_pending)
+        orders_manager.register_pending_creation_order(second_pending)
+
+        orders_manager.remove_order_instance(first_pending)
+
+        assert orders_manager.pending_creation_orders == [second_pending]
+
+
 class TestOrdersManagerInitializeFromExchangeData:
     @staticmethod
     async def _initialize_from_exchange_data(orders_manager, exchange_data):

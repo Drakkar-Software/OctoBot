@@ -1,6 +1,7 @@
 import decimal
 import typing
 
+import octobot_commons.constants as common_constants
 import octobot_trading.api as trading_api
 import octobot_trading.personal_data as personal_data
 import octobot_flow.repositories.exchange.base_exchange_repository as base_exchange_repository_import
@@ -10,6 +11,13 @@ import octobot_trading.personal_data as trading_personal_data
 
 
 class PortfolioRepository(base_exchange_repository_import.BaseExchangeRepository):
+
+    @staticmethod
+    def forced_portfolio_config_from_content(portfolio_content: dict) -> dict:
+        return {
+            asset: portfolio_element[common_constants.PORTFOLIO_TOTAL]
+            for asset, portfolio_element in portfolio_content.items()
+        }
 
     @classmethod
     async def ensure_temporary_balance_channel(cls, exchange_manager) -> None:

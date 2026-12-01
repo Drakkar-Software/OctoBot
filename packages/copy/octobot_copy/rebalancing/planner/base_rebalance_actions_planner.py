@@ -28,6 +28,8 @@ import octobot_copy.exchange.exchange_interface as exchange_interface
 import octobot_copy.rebalancing.planner.distributions as planner_distributions
 import octobot_copy.rebalancing.rebalancing_client_interface as rebalancing_client_interface
 
+AVAILABLE_HOLDINGS_LOCK_RATIO = decimal.Decimal("0.02")
+
 
 class BaseRebalanceActionsPlanner:
     def __init__(
@@ -52,6 +54,31 @@ class BaseRebalanceActionsPlanner:
     @targeted_coins.setter
     def targeted_coins(self, value: list[str]) -> None:
         self._targeted_coins = list_util.deduplicate(value)
+
+    def should_use_available_holdings_for_ratios(self) -> bool:
+        if not self.client.use_available_holdings_in_holdings_ratio:
+            return False
+        portfolio = self._exchange_interface.portfolio
+        traded_assets = set()
+        for symbol in self._exchange_interface.market.get_traded_symbols():
+            traded_assets.add(symbol.base)
+            traded_assets.add(symbol.quote)
+        locked_assets = []
+        for asset in traded_assets:
+            total = portfolio.get_currency_portfolio_total(asset)
+            if total <= trading_constants.ZERO:
+                continue
+            available = portfolio.get_currency_portfolio_available(asset)
+            lock_ratio = abs(total - available) / total
+            if lock_ratio >= AVAILABLE_HOLDINGS_LOCK_RATIO:
+                locked_assets.append(asset)
+        if locked_assets:
+            self.logger.info(
+                f"Using available holdings for ratios on [{self._exchange_interface.exchange_name}]: "
+                f"locked portfolio balance on {sorted(locked_assets)}"
+            )
+            return True
+        return False
 
     def get_rebalance_details(self) -> typing.Tuple[bool, dict]:
         """
@@ -124,6 +151,7 @@ class BaseRebalanceActionsPlanner:
         sell_untargeted_traded_coins: bool,
         allow_skip_asset: bool,
         can_include_assets_in_open_orders_in_holdings_ratio: bool,
+        use_available_holdings_in_holdings_ratio: bool,
     ) -> None:
         self.client.update(
             min_order_size_margin=min_order_size_margin,
@@ -136,6 +164,7 @@ class BaseRebalanceActionsPlanner:
             can_include_assets_in_open_orders_in_holdings_ratio=(
                 can_include_assets_in_open_orders_in_holdings_ratio
             ),
+            use_available_holdings_in_holdings_ratio=use_available_holdings_in_holdings_ratio,
         )
 
     def update_distribution(self, adapt_to_holdings: bool = False, force_latest: bool = False) -> None:
@@ -257,6 +286,7 @@ class BaseRebalanceActionsPlanner:
                 include_assets_in_open_orders=(
                     self.client.can_include_assets_in_open_orders_in_holdings_ratio
                 ),
+                use_available=self.should_use_available_holdings_for_ratios(),
             )
             beyond_ratio = True
             if coin_ratio == trading_constants.ZERO and target_ratio > trading_constants.ZERO:
@@ -291,6 +321,7 @@ class BaseRebalanceActionsPlanner:
                     include_assets_in_open_orders=(
                         self.client.can_include_assets_in_open_orders_in_holdings_ratio
                     ),
+                    use_available=self.should_use_available_holdings_for_ratios(),
                 )
                 if coin_ratio >= copy_constants.MIN_RATIO_TO_SELL:
                     if self._removed_index_assets_unsold_are_only_dust({coin: coin_ratio}, []):
@@ -410,6 +441,7 @@ class BaseRebalanceActionsPlanner:
                 include_assets_in_open_orders=(
                     self.client.can_include_assets_in_open_orders_in_holdings_ratio
                 ),
+                use_available=self.should_use_available_holdings_for_ratios(),
             )
             if quote == self._exchange_interface.portfolio.reference_market and self.client.reference_market_ratio > trading_constants.ZERO:
                 reference_market_keep_ratio = trading_constants.ONE - self.client.reference_market_ratio
@@ -435,7 +467,8 @@ class BaseRebalanceActionsPlanner:
             ):
                 added_holding_ratio = self._exchange_interface.portfolio.get_holdings_ratio(
                     added_coin, traded_symbols_only=True, include_assets_in_open_orders=False,
-                    coins_whitelist=self._get_coins_to_consider_for_ratio()
+                    coins_whitelist=self._get_coins_to_consider_for_ratio(),
+                    use_available=self.should_use_available_holdings_for_ratios(),
                 )
                 required_added_ratio = added_ratio - added_holding_ratio
                 if (

@@ -256,6 +256,8 @@ class ExchangeAccountElements(account_elements_import.AccountElements):
         for order in octobot_trading.api.get_pending_creation_orders(exchange_manager):
             if not order.exchange_order_id:
                 continue
+            if not order.is_pending_creation():
+                continue
             if order.is_self_managed():
                 octobot_commons.logging.get_logger(self.__class__.__name__).error(
                     f"Self managed order created. This type of [{exchange_manager.exchange_name}] "

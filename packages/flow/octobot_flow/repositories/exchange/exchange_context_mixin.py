@@ -1,7 +1,6 @@
 import contextlib
 import typing
 
-import octobot_commons.constants as common_constants
 import octobot_commons.profiles as commons_profiles
 import octobot_commons.logging as commons_logging
 import octobot_trading.api
@@ -12,6 +11,7 @@ import octobot_evaluators.api as evaluators_api
 import octobot_flow.errors
 import octobot_flow.entities
 import octobot_flow.repositories.exchange.exchange_repository_factory as exchange_repository_factory
+import octobot_flow.repositories.exchange.portfolio_repository as portfolio_repository_module
 import octobot_flow.repositories.exchange.tickers_repository as tickers_repository
 import octobot_flow.logic.configuration
 
@@ -89,10 +89,9 @@ class ExchangeContextMixin:
                 price_fallback=self._get_price_from_cached_tickers,
                 matrix_id=matrix_id,
             ) as exchange_manager:
-                portfolio_config = {
-                    asset: portfolio_element[common_constants.PORTFOLIO_TOTAL]
-                    for asset, portfolio_element in exchange_data.portfolio_details.content.items()
-                }
+                portfolio_config = portfolio_repository_module.PortfolioRepository.forced_portfolio_config_from_content(
+                    exchange_data.portfolio_details.content
+                )
                 portfolio_manager = exchange_manager.exchange_personal_data.portfolio_manager
                 portfolio_manager.apply_forced_portfolio(
                     portfolio_config,
