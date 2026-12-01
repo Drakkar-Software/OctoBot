@@ -89,15 +89,20 @@ class ExchangeContextMixin:
                 price_fallback=self._get_price_from_cached_tickers,
                 matrix_id=matrix_id,
             ) as exchange_manager:
+                is_simulator = profile_data.trader_simulator.enabled
                 portfolio_config = portfolio_repository_module.PortfolioRepository.forced_portfolio_config_from_content(
-                    exchange_data.portfolio_details.content
+                    exchange_data.portfolio_details.content,
+                    include_available=not is_simulator,
                 )
                 portfolio_manager = exchange_manager.exchange_personal_data.portfolio_manager
                 portfolio_manager.apply_forced_portfolio(
                     portfolio_config,
-                    # lock open orders funds in portfolio for simulated trading
-                    update_available_funds_from_open_orders=profile_data.trader_simulator.enabled,
+                    # Sim: totals then reconstruct locks from open orders.
+                    # Real: available already exchange-accurate — do not re-lock here.
+                    update_available_funds_from_open_orders=is_simulator,
                 )
+                if not is_simulator:
+                    portfolio_manager.enable_portfolio_available_update_from_order = True
                 self._exchange_manager = exchange_manager
                 if self.USE_PREDICTIVE_ORDERS_SYNC:
                     async with self._predictive_order_sync_context(

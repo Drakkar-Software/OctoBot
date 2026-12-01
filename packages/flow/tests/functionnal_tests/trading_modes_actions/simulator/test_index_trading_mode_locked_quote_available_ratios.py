@@ -41,7 +41,7 @@ def _portfolio_holdings_available(portfolio_element: dict) -> decimal.Decimal:
     return decimal.Decimal(str(raw_available))
 
 
-def _forced_portfolio_config_with_locked_quote(portfolio_content: dict) -> dict:
+def _forced_portfolio_config_with_locked_quote(portfolio_content: dict, **_) -> dict:
     portfolio_config = {}
     for asset, portfolio_element in portfolio_content.items():
         total = _portfolio_holdings_total(portfolio_element)
