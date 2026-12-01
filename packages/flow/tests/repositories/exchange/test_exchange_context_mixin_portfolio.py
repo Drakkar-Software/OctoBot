@@ -10,6 +10,7 @@ import octobot_commons.profiles as commons_profiles
 
 import octobot_flow.entities
 import octobot_flow.repositories.exchange.exchange_context_mixin as exchange_context_mixin_module
+import octobot_flow.repositories.exchange.portfolio_repository as portfolio_repository_module
 
 
 class _PredictiveExchangeContext(exchange_context_mixin_module.ExchangeContextMixin):
@@ -116,3 +117,21 @@ class TestExchangeContextMixinPortfolioHydration:
             },
             update_available_funds_from_open_orders=True,
         )
+
+
+class TestForcedPortfolioConfigFromContent:
+    def test_ignores_available_and_uses_total_only(self):
+        portfolio_content = {
+            "USDC": {
+                commons_constants.PORTFOLIO_AVAILABLE: 2.0,
+                commons_constants.PORTFOLIO_TOTAL: 500.0,
+            },
+            "BTC": {
+                commons_constants.PORTFOLIO_AVAILABLE: 0.000015,
+                commons_constants.PORTFOLIO_TOTAL: 0.004995,
+            },
+        }
+        assert portfolio_repository_module.PortfolioRepository.forced_portfolio_config_from_content(portfolio_content) == {
+            "USDC": 500.0,
+            "BTC": 0.004995,
+        }

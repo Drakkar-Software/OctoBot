@@ -196,6 +196,7 @@ class HistoricalConfigurationRebalanceActionsPlanner(
             coin_ratio = self._exchange_interface.portfolio.get_holdings_ratio(
                 asset_distrib[rebalancer_enums.DistributionKeys.NAME], traded_symbols_only=True,
                 include_assets_in_open_orders=False,
+                use_available=self.should_use_available_holdings_for_ratios(),
             )
             if not (target_ratio - min_trigger_ratio <= coin_ratio <= target_ratio + min_trigger_ratio):
                 return False

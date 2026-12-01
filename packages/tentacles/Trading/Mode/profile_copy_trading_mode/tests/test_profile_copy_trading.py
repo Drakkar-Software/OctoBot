@@ -245,6 +245,7 @@ async def test_init_sets_defaults_for_new_position_only_and_started_at(tools):
     mode, trader = tools
 
     assert mode.new_position_only is False
+    assert mode.use_available_holdings_in_holdings_ratio is False
     assert isinstance(mode.started_at, datetime.datetime)
     # started_at should be set to current time (approximately)
     assert (datetime.datetime.now() - mode.started_at).total_seconds() < 5

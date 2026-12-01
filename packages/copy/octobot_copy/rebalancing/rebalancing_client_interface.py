@@ -32,6 +32,7 @@ class RebalancingClientInterface:
         synchronization_policy: copy_enums.SynchronizationPolicy,
         allow_skip_asset: bool,
         can_include_assets_in_open_orders_in_holdings_ratio: bool,
+        use_available_holdings_in_holdings_ratio: bool,
         raise_all_order_errors: bool,
         get_config: typing.Callable[[], typing.Optional[dict]],
         get_previous_config: typing.Callable[[], typing.Optional[dict]],
@@ -50,6 +51,7 @@ class RebalancingClientInterface:
         self.synchronization_policy: copy_enums.SynchronizationPolicy = synchronization_policy
         self.allow_skip_asset: bool = allow_skip_asset
         self.can_include_assets_in_open_orders_in_holdings_ratio: bool = can_include_assets_in_open_orders_in_holdings_ratio
+        self.use_available_holdings_in_holdings_ratio: bool = use_available_holdings_in_holdings_ratio
         self.raise_all_order_errors: bool = raise_all_order_errors
 
         # dynamic values
@@ -69,6 +71,7 @@ class RebalancingClientInterface:
         sell_untargeted_traded_coins: bool,
         allow_skip_asset: bool,
         can_include_assets_in_open_orders_in_holdings_ratio: bool,
+        use_available_holdings_in_holdings_ratio: bool,
         raise_all_order_errors: bool = False,
     ) -> None:
         self.min_order_size_margin = min_order_size_margin
@@ -81,5 +84,6 @@ class RebalancingClientInterface:
         self.can_include_assets_in_open_orders_in_holdings_ratio = (
             can_include_assets_in_open_orders_in_holdings_ratio
         )
+        self.use_available_holdings_in_holdings_ratio = use_available_holdings_in_holdings_ratio
         self.raise_all_order_errors = raise_all_order_errors
     
