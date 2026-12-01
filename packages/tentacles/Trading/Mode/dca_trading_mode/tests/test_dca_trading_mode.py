@@ -887,6 +887,66 @@ async def test_create_create_order_if_possible_with_funds_already_locked(tools):
         create_new_orders_mock.assert_called_once()
 
 
+async def test_cancel_replace_unlocks_quote_with_mid_run_portfolio_updates(tools):
+    update = {"buy_order_amount": "100q"}
+    mode, producer, consumer, trader = await _init_mode(tools, _get_config(tools, update))
+    exchange_manager = trader.exchange_manager
+    portfolio_manager = exchange_manager.exchange_personal_data.portfolio_manager
+    portfolio_manager.enable_portfolio_available_update_from_order = True
+    trader.simulate = False
+    symbol = mode.symbol
+    price = decimal.Decimal("1000")
+    quote = portfolio_manager.portfolio.portfolio["USDT"]
+    locked_quote = decimal.Decimal("900")
+    quote.available = decimal.Decimal("0")
+    quote.total = decimal.Decimal("1000")
+
+    existing_order = trading_personal_data.BuyLimitOrder(trader)
+    existing_order.symbol = symbol
+    existing_order.side = trading_enums.TradeOrderSide.BUY
+    existing_order.is_active = True
+    existing_order.origin_quantity = locked_quote / price
+    existing_order.origin_price = price
+    existing_order.status = trading_enums.OrderStatus.OPEN
+    await exchange_manager.exchange_personal_data.orders_manager.upsert_order_instance(existing_order)
+    assert quote.available == decimal.Decimal("0")
+
+    mode.cancel_open_orders_at_each_entry = True
+    available_before_cancel = quote.available
+
+    async def _cancel_releasing_locked_quote(order, dependencies=None):
+        portfolio_manager.refresh_portfolio_available_from_order(order, is_new_order=False)
+        if quote.available <= available_before_cancel:
+            quote.available += trading_personal_data.get_order_locked_amount(
+                order, force_use_origin_quantity_and_price=True
+            )
+        order.status = trading_enums.OrderStatus.CANCELED
+        next_dependencies = dependencies or trading_signals.get_orders_dependencies([])
+        return True, next_dependencies
+
+    async def _create_entry_and_track(*args, **kwargs):
+        created_orders_list = args[5]
+        replacement = trading_personal_data.BuyLimitOrder(trader)
+        replacement.symbol = symbol
+        created_orders_list.append(replacement)
+        return True
+
+    with (
+        mock.patch.object(consumer.trading_mode, "cancel_order", mock.AsyncMock(side_effect=_cancel_releasing_locked_quote)) as cancel_mock,
+        mock.patch.object(
+            consumer, "_create_entry_order", mock.AsyncMock(side_effect=_create_entry_and_track)
+        ) as entry_mock,
+    ):
+        created_orders = await consumer.create_new_orders(
+            symbol, price, trading_enums.EvaluatorStates.VERY_LONG.value
+        )
+
+    cancel_mock.assert_called_once()
+    assert quote.available > available_before_cancel
+    assert entry_mock.called
+    assert len(created_orders) >= 1
+
+
 async def test_is_max_asset_ratio_reached(tools):
     mode, producer, consumer, trader = await _init_mode(tools, _get_config(tools, {}))
     assert mode.max_asset_holding_ratio == trading_constants.ONE
