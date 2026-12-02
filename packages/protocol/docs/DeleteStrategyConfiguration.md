@@ -8,6 +8,7 @@ Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **action_type** | [**UserActionType**](UserActionType.md) | strategy_delete | 
 **id** | **str** |  | 
+**version** | **str** |  | 
 
 ## Example
 

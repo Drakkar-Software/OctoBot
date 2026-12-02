@@ -10,7 +10,8 @@
       "reference_market": "x",
       "version": "1.0.0"
     },
-    "id": "id-1"
+    "id": "id-1",
+    "version": "1.0.0"
   },
   "id": "user-action-strategy_edit"
 }

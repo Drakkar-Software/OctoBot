@@ -6,6 +6,7 @@ import typing
 
 import octobot_commons.user_root_folder_provider as user_root_folder_provider
 import octobot_sync.sync.collection_providers as collection_providers
+import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
 
 import octobot_node.agent_seed.constants as demo_agent_seed_constants
 
@@ -40,11 +41,17 @@ def _is_demo_sync_complete(user_folder: pathlib.Path) -> bool:
         )
         strategy_provider.get_item(
             user_id,
-            demo_agent_seed_constants.DEMO_AGENT_SEED_STRATEGY_GRID_ID,
+            strategy_keys.strategy_item_key(
+                demo_agent_seed_constants.DEMO_AGENT_SEED_STRATEGY_GRID_ID,
+                demo_agent_seed_constants.DEMO_AGENT_SEED_STRATEGY_VERSION,
+            ),
         )
         strategy_provider.get_item(
             user_id,
-            demo_agent_seed_constants.DEMO_AGENT_SEED_STRATEGY_INDEX_ID,
+            strategy_keys.strategy_item_key(
+                demo_agent_seed_constants.DEMO_AGENT_SEED_STRATEGY_INDEX_ID,
+                demo_agent_seed_constants.DEMO_AGENT_SEED_STRATEGY_VERSION,
+            ),
         )
     except Exception:
         return False

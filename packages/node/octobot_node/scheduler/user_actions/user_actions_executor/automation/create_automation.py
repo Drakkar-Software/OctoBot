@@ -85,21 +85,22 @@ def _load_strategy_for_automation(
     user_id: str,
     strategy_reference: protocol_models.StrategyReference,
 ) -> protocol_models.Strategy:
+    strategy_provider = collection_providers.StrategyProvider.instance()
     try:
-        stored_strategy = collection_providers.StrategyProvider.instance().get_item(
+        return strategy_provider.get_strategy_by_reference(
             user_id,
             strategy_reference.id,
+            strategy_reference.version,
         )
+    except collection_errors.ItemVersionNotFoundError as err:
+        raise node_errors.AutomationStrategyVersionMismatchError(
+            f"Strategy {strategy_reference.id!r} version mismatch: automation references "
+            f"{strategy_reference.version!r}, stored strategy has no matching version"
+        ) from err
     except collection_errors.ItemNotFoundError as err:
         raise node_errors.AutomationStrategyNotFoundError(
             f"Strategy {strategy_reference.id!r} not found for address {user_id!r}"
         ) from err
-    if stored_strategy.version != strategy_reference.version:
-        raise node_errors.AutomationStrategyVersionMismatchError(
-            f"Strategy {strategy_reference.id!r} version mismatch: automation references "
-            f"{strategy_reference.version!r}, stored strategy has {stored_strategy.version!r}"
-        )
-    return stored_strategy
 
 
 def _get_strategy_configuration_instance(
@@ -231,6 +232,7 @@ class CreateAutomationActionExecutor(automation_user_action_executor.AutomationU
                         self._user_id,
                         automation_id=automation_id,
                         strategy_id=stored_strategy.id,
+                        strategy_version=stored_strategy.version,
                         octobot_name=automation_configuration.name,
                     ),
                 ]

@@ -90,6 +90,7 @@ class TestCreateStrategyActionExecutorExecute:
         inner = protocol_models.DeleteStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_DELETE,
             id="x",
+            version="1.0.0",
         )
         user_action = protocol_models.UserAction(
             id="ua-wrong",

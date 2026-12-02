@@ -35,6 +35,10 @@ class ItemNotFoundError(CollectionStorageError):
     pass
 
 
+class ItemVersionNotFoundError(ItemNotFoundError):
+    pass
+
+
 class DuplicateItemError(CollectionStorageError):
     pass
 

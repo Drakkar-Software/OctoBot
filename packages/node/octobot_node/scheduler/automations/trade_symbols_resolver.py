@@ -1,14 +1,18 @@
 #  Drakkar-Software OctoBot-Node
 #  Copyright (c) 2025 Drakkar-Software, All rights reserved.
 
+import octobot_commons.logging as commons_logging
 import octobot_protocol.models as protocol_models
 import octobot_sync.sync.collection_backend.errors as collection_errors
 import octobot_sync.sync.collection_providers as collection_providers
+import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
 
 import octobot_flow.entities as flow_entities
 
 import octobot_node.scheduler.automations.automation_states_loader as automation_states_loader_module
 import octobot_node.scheduler.user_actions.user_actions_executor.util.exchange_account_resolver as exchange_account_resolver
+
+_TRADE_SYMBOLS_RESOLVER_LOGGER = commons_logging.get_logger("TradeSymbolsResolver")
 
 
 async def resolve_trade_symbols(
@@ -49,12 +53,13 @@ def _strategy_symbols_from_flow_automation(
     flow_automation_state: flow_entities.AutomationState,
 ) -> list[str]:
     strategy_id = flow_automation_state.automation.metadata.strategy_id
-    if not strategy_id:
+    strategy_version = flow_automation_state.automation.metadata.strategy_version
+    if not strategy_id or not strategy_version:
         return []
     try:
         stored_strategy = collection_providers.StrategyProvider.instance().get_item(
             wallet_id,
-            strategy_id,
+            strategy_keys.strategy_item_key(strategy_id, strategy_version),
         )
     except collection_errors.ItemNotFoundError:
         return []
@@ -67,5 +72,12 @@ def _strategy_symbols_from_flow_automation(
             inner_configuration,
             reference_market=stored_strategy.reference_market,
         )
-    except Exception:
+    except Exception as err:
+        _TRADE_SYMBOLS_RESOLVER_LOGGER.exception(
+            "Failed to resolve strategy trade symbols for strategy %r version %r (automation %r): %s",
+            strategy_id,
+            strategy_version,
+            flow_automation_state.automation.metadata.automation_id,
+            err,
+        )
         return []

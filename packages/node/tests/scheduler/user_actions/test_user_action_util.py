@@ -180,11 +180,13 @@ class TestResolveUserActionResultType:
             configuration_inner = protocol_models.DeleteStrategyConfiguration(
                 action_type=action_type,
                 id="strat-1",
+                version="1.0.0",
             )
         elif action_type == protocol_models.UserActionType.STRATEGY_EDIT:
             configuration_inner = protocol_models.EditStrategyConfiguration(
                 action_type=action_type,
                 id="strat-1",
+                version="1.0.0",
                 configuration=strategy_model,
             )
         else:

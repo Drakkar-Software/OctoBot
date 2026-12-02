@@ -33,6 +33,7 @@ _T_POLL_SECONDS = workflow_common_module.functional_timeout_seconds(25.0)
 class TestOutdatedReferenceAccountWorkflow:
     async def test_skips_stale_signal_then_executes_fresh_signal_from_internal_channel(
         self,
+        tmp_path,
         temp_dbos_scheduler,
         caplog,
     ):
@@ -68,13 +69,6 @@ class TestOutdatedReferenceAccountWorkflow:
             workflow_common_module.SIMULATOR_GRID_TEST_WALLET_PASSPHRASE,
         )
 
-        def _functional_seed_strategy_for_outdated_reference_test(_wallet_address, stored_item_id):
-            if stored_item_id == grid_workflow_module.SIMULATOR_COPY_FOLLOWER_STORED_STRATEGY_ID:
-                return grid_workflow_module.seeded_copy_follower_strategy_for_functional_wallet(
-                    copy_master_strategy_id=outdated_reference_workflow_module.MASTER_STRATEGY_ID,
-                )
-            raise AssertionError(f"unexpected strategy id for functional seed: {stored_item_id!r}")
-
         await internal_trading_signals_module.subscribe_internal_trading_signal_consumer()
         try:
             # Step 0 (continued) — Subscribe internal trading-signal consumer and seed account trading state.
@@ -103,89 +97,88 @@ class TestOutdatedReferenceAccountWorkflow:
                         ),
                     ),
                 ),
-                mock.patch(
-                    "octobot_sync.sync.collection_providers.StrategyProvider.instance",
-                    return_value=mock.Mock(
-                        get_item=mock.Mock(
-                            side_effect=_functional_seed_strategy_for_outdated_reference_test,
-                        ),
-                    ),
-                ),
                 mock.patch.object(octobot_node.config.settings, "TASKS_SERVER_RSA_PRIVATE_KEY", None),
                 mock.patch.object(octobot_node.config.settings, "TASKS_SERVER_ECDSA_PRIVATE_KEY", None),
             ):
-                caplog.set_level(logging.INFO)
-                workflow_common_module.seed_empty_account_trading_state(
-                    user_id,
-                    outdated_reference_workflow_module.COPY_ACCOUNT_ID,
-                )
-
-                stale_signal = outdated_reference_workflow_module.build_stale_trading_signal()
-                fresh_signal = outdated_reference_workflow_module.build_fresh_trading_signal()
-
-                stale_delivery_task = asyncio.create_task(
-                    outdated_reference_workflow_module.deliver_trading_signal_when_pending(
-                        temp_dbos_scheduler,
-                        automation_id,
-                        stale_signal,
-                        _T_POLL_SECONDS,
-                    )
-                )
-                fresh_delivery_task = asyncio.create_task(
-                    outdated_reference_workflow_module.deliver_fresh_trading_signal_after_outdated_skip(
-                        temp_dbos_scheduler,
-                        caplog,
-                        automation_id,
-                        fresh_signal,
-                        _T_POLL_SECONDS,
-                    )
-                )
-
-                # Step 1 — Enqueue AUTOMATION_CREATE for copy follower; expect COMPLETED create result.
-                try:
-                    await asyncio.wait_for(
-                        workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                            temp_dbos_scheduler,
-                            copy_user_action,
-                            user_id,
-                        ),
-                        timeout=_T_ENQUEUE_SECONDS,
-                    )
-                except TimeoutError as exc:
-                    raise AssertionError("execute_user_action timed out enqueueing copy workflow") from exc
-
-                await stale_delivery_task
-
-                await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
+                with workflow_common_module.use_seeded_functional_strategy_provider(
+                    base_folder=tmp_path / "functional-strategies",
                     user_id=user_id,
-                    user_action_id=copy_user_action.id,
-                    expected_workflow_id=None,
-                )
+                    strategies=grid_workflow_module.seeded_copy_follower_strategy_for_functional_wallet(
+                        copy_master_strategy_id=outdated_reference_workflow_module.MASTER_STRATEGY_ID,
+                    ),
+                ):
+                    caplog.set_level(logging.INFO)
+                    workflow_common_module.seed_empty_account_trading_state(
+                        user_id,
+                        outdated_reference_workflow_module.COPY_ACCOUNT_ID,
+                    )
 
-                # Step 2 — Stale skip + fresh delivery race the next child recv; fresh task started above.
-                await fresh_delivery_task
+                    stale_signal = outdated_reference_workflow_module.build_stale_trading_signal()
+                    fresh_signal = outdated_reference_workflow_module.build_fresh_trading_signal()
 
-                await outdated_reference_workflow_module.poll_state_reader_until(
-                    temp_dbos_scheduler,
-                    automation_id,
-                    lambda reader: stale_order_price_decimal
-                    not in outdated_reference_workflow_module.sell_limit_prices_from_reader(reader),
-                    _T_POLL_SECONDS,
-                    "stale sell limit not mirrored",
-                )
-                fresh_reader = await outdated_reference_workflow_module.poll_state_reader_until(
-                    temp_dbos_scheduler,
-                    automation_id,
-                    lambda reader: fresh_order_price_decimal
-                    in outdated_reference_workflow_module.sell_limit_prices_from_reader(reader),
-                    _T_POLL_SECONDS,
-                    "fresh sell limit mirrored",
-                )
+                    stale_delivery_task = asyncio.create_task(
+                        outdated_reference_workflow_module.deliver_trading_signal_when_pending(
+                            temp_dbos_scheduler,
+                            automation_id,
+                            stale_signal,
+                            _T_POLL_SECONDS,
+                        )
+                    )
+                    fresh_delivery_task = asyncio.create_task(
+                        outdated_reference_workflow_module.deliver_fresh_trading_signal_after_outdated_skip(
+                            temp_dbos_scheduler,
+                            caplog,
+                            automation_id,
+                            fresh_signal,
+                            _T_POLL_SECONDS,
+                        )
+                    )
 
-                # Step 4 — Assert stale price never mirrored, fresh order present, automation still healthy.
-                sell_prices = outdated_reference_workflow_module.sell_limit_prices_from_reader(fresh_reader)
-                assert stale_order_price_decimal not in sell_prices
-                assert sell_prices.count(fresh_order_price_decimal) == 1
-                assert outdated_reference_workflow_module.caplog_contains_outdated_skip(caplog)
+                    # Step 1 — Enqueue AUTOMATION_CREATE for copy follower; expect COMPLETED create result.
+                    try:
+                        await asyncio.wait_for(
+                            workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                                temp_dbos_scheduler,
+                                copy_user_action,
+                                user_id,
+                            ),
+                            timeout=_T_ENQUEUE_SECONDS,
+                        )
+                    except TimeoutError as exc:
+                        raise AssertionError("execute_user_action timed out enqueueing copy workflow") from exc
+
+                    await stale_delivery_task
+
+                    await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
+                        user_id=user_id,
+                        user_action_id=copy_user_action.id,
+                        expected_workflow_id=None,
+                    )
+
+                    # Step 2 — Stale skip + fresh delivery race the next child recv; fresh task started above.
+                    await fresh_delivery_task
+
+                    await outdated_reference_workflow_module.poll_state_reader_until(
+                        temp_dbos_scheduler,
+                        automation_id,
+                        lambda reader: stale_order_price_decimal
+                        not in outdated_reference_workflow_module.sell_limit_prices_from_reader(reader),
+                        _T_POLL_SECONDS,
+                        "stale sell limit not mirrored",
+                    )
+                    fresh_reader = await outdated_reference_workflow_module.poll_state_reader_until(
+                        temp_dbos_scheduler,
+                        automation_id,
+                        lambda reader: fresh_order_price_decimal
+                        in outdated_reference_workflow_module.sell_limit_prices_from_reader(reader),
+                        _T_POLL_SECONDS,
+                        "fresh sell limit mirrored",
+                    )
+
+                    # Step 4 — Assert stale price never mirrored, fresh order present, automation still healthy.
+                    sell_prices = outdated_reference_workflow_module.sell_limit_prices_from_reader(fresh_reader)
+                    assert stale_order_price_decimal not in sell_prices
+                    assert sell_prices.count(fresh_order_price_decimal) == 1
+                    assert outdated_reference_workflow_module.caplog_contains_outdated_skip(caplog)
         finally:
             await trading_signals_channel_module.shutdown_internal_trading_signal_channel()

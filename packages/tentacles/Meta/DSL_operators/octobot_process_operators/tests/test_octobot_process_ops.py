@@ -966,6 +966,16 @@ class TestEnsureOctobotProcessOperatorSyncProfileIdOptional:
         assert sync_profile_parameter.required is False
         assert sync_profile_parameter.default is None
 
+    def test_declares_optional_sync_profile_version_parameter(self):
+        params = EnsureOctobotProcessOperator.get_parameters()
+        sync_profile_version_parameter = next(
+            (parameter for parameter in params if parameter.name == "sync_profile_version"),
+            None,
+        )
+        assert sync_profile_version_parameter is not None
+        assert sync_profile_version_parameter.required is False
+        assert sync_profile_version_parameter.default is None
+
     def test_declares_optional_user_id_parameter(self):
         params = EnsureOctobotProcessOperator.get_parameters()
         user_id_parameter = next(
@@ -981,7 +991,7 @@ class TestAssertSyncStrategyExists:
     def test_accepts_existing_strategy(self):
         stored_strategy = _generic_process_sync_strategy("strategy-1")
         strategy_provider_mock = mock.Mock()
-        strategy_provider_mock.get_item.return_value = stored_strategy
+        strategy_provider_mock.get_strategy_by_reference.return_value = stored_strategy
         with mock.patch.object(
             octobot_process_ops.collection_providers,
             "StrategyProvider",
@@ -990,14 +1000,19 @@ class TestAssertSyncStrategyExists:
             result = octobot_process_ops._assert_sync_strategy_exists(
                 "wallet-user",
                 "strategy-1",
+                "1.0.0",
             )
         assert result is stored_strategy
-        strategy_provider_mock.get_item.assert_called_once_with("wallet-user", "strategy-1")
+        strategy_provider_mock.get_strategy_by_reference.assert_called_once_with(
+            "wallet-user",
+            "strategy-1",
+            "1.0.0",
+        )
 
     def test_raises_when_strategy_not_found(self):
         strategy_provider_mock = mock.Mock()
-        strategy_provider_mock.get_item.side_effect = collection_errors.ItemNotFoundError(
-            "missing"
+        strategy_provider_mock.get_strategy_by_reference.side_effect = (
+            collection_errors.ItemNotFoundError("missing")
         )
         with mock.patch.object(
             octobot_process_ops.collection_providers,
@@ -1008,6 +1023,24 @@ class TestAssertSyncStrategyExists:
                 octobot_process_ops._assert_sync_strategy_exists(
                     "wallet-user",
                     "strategy-1",
+                    "1.0.0",
+                )
+
+    def test_raises_when_strategy_version_not_found(self):
+        strategy_provider_mock = mock.Mock()
+        strategy_provider_mock.get_strategy_by_reference.side_effect = (
+            collection_errors.ItemVersionNotFoundError("wrong version")
+        )
+        with mock.patch.object(
+            octobot_process_ops.collection_providers,
+            "StrategyProvider",
+        ) as strategy_provider_class:
+            strategy_provider_class.instance.return_value = strategy_provider_mock
+            with pytest.raises(commons_errors.DSLInterpreterError, match="version"):
+                octobot_process_ops._assert_sync_strategy_exists(
+                    "wallet-user",
+                    "strategy-1",
+                    "9.9.9",
                 )
 
 
@@ -1019,6 +1052,17 @@ class TestEnsureUserProfileAndLayoutSyncProfileId:
                 "sync_user_folder",
                 str(tmp_path),
                 sync_profile_id="sync-strategy-1",
+                sync_profile_version="1.0.0",
+            )
+
+    async def test_raises_when_sync_profile_version_missing_with_sync_profile_id(self, tmp_path):
+        _seed_executor_reference_tentacles_config(tmp_path)
+        with pytest.raises(commons_errors.DSLInterpreterError, match="sync_profile_version"):
+            await octobot_process_ops.ensure_user_profile_and_layout(
+                "sync_user_folder",
+                str(tmp_path),
+                sync_profile_id="sync-strategy-1",
+                user_id="wallet-user",
             )
 
     async def test_bare_generic_process_strategy_uses_non_trading_profile(self, tmp_path):
@@ -1039,6 +1083,7 @@ class TestEnsureUserProfileAndLayoutSyncProfileId:
                 "sync_user_folder",
                 str(tmp_path),
                 sync_profile_id=sync_profile_id,
+                sync_profile_version="1.0.0",
                 user_id=executor_sync_user_id,
             )
         user_root = pathlib.Path(result["user_root"])
@@ -1072,6 +1117,7 @@ class TestEnsureUserProfileAndLayoutSyncProfileId:
                 "sync_user_folder",
                 str(tmp_path),
                 sync_profile_id=sync_profile_id,
+                sync_profile_version="1.0.0",
                 user_id=executor_sync_user_id,
             )
         user_root = pathlib.Path(result["user_root"])

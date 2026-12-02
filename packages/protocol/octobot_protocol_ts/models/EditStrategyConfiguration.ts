@@ -22,6 +22,7 @@ export class EditStrategyConfiguration {
     */
     'action_type': 'strategy_edit';
     'id': string;
+    'version': string;
     'configuration': Strategy;
 
     static readonly discriminator: string | undefined = undefined;
@@ -38,6 +39,12 @@ export class EditStrategyConfiguration {
         {
             "name": "id",
             "baseName": "id",
+            "type": "string",
+            "format": ""
+        },
+        {
+            "name": "version",
+            "baseName": "version",
             "type": "string",
             "format": ""
         },

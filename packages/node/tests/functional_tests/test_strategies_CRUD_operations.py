@@ -8,6 +8,7 @@ import pytest
 
 import octobot_sync.server as sync_server_module
 import octobot_sync.sync
+import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
 import octobot.community.authentication as community_authentication_module
 
 from .util import authenticator_mocks as authenticator_mocks_module
@@ -25,6 +26,8 @@ _TEST_PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf
 _TEST_WALLET_PASSPHRASE = "strategiesCRUD1!"
 _DOOMED_STRATEGY_ID = "functional-strategy-doomed"
 _FUNCTIONAL_STRATEGY_ID = "functional-strategy-id"
+_FUNCTIONAL_STRATEGY_VERSION = "1.0.0"
+_FUNCTIONAL_STRATEGY_VERSION_V2 = "2.0.0"
 _WORKFLOW_RESULT_TIMEOUT_SECONDS = 120.0
 
 
@@ -140,6 +143,7 @@ class TestExecuteUserActionStrategyCrud:
             payload = protocol_models.EditStrategyConfiguration(
                 action_type=protocol_models.UserActionType.STRATEGY_EDIT,
                 id=strategy_id,
+                version=strategy.version,
                 configuration=strategy,
             )
             return protocol_models.UserAction(
@@ -154,10 +158,12 @@ class TestExecuteUserActionStrategyCrud:
             *,
             user_action_id: str,
             strategy_id: str,
+            version: str = _FUNCTIONAL_STRATEGY_VERSION,
         ) -> protocol_models.UserAction:
             payload = protocol_models.DeleteStrategyConfiguration(
                 action_type=protocol_models.UserActionType.STRATEGY_DELETE,
                 id=strategy_id,
+                version=version,
             )
             return protocol_models.UserAction(
                 id=user_action_id,
@@ -257,10 +263,24 @@ class TestExecuteUserActionStrategyCrud:
 
                     persisted_created_strategy = strategy_provider.get_item(
                         user_id,
-                        _FUNCTIONAL_STRATEGY_ID,
+                        strategy_keys.strategy_item_key(
+                            _FUNCTIONAL_STRATEGY_ID,
+                            _FUNCTIONAL_STRATEGY_VERSION,
+                        ),
                     )
                     assert persisted_created_strategy.name == "Functional strategy"
                     assert len(strategy_provider.list_items(user_id)) == 1
+
+                    second_version_create = build_create_strategy_user_action(
+                        user_action_id="ua-strategy-create-v2",
+                        strategy=build_strategy(
+                            strategy_id=_FUNCTIONAL_STRATEGY_ID,
+                            version=_FUNCTIONAL_STRATEGY_VERSION_V2,
+                            name="Functional strategy v2",
+                        ),
+                    )
+                    await _run_user_action_to_completion(user_id, second_version_create)
+                    assert len(strategy_provider.list_items(user_id)) == 2
 
                     # Step 3 — Edit: rename strategy while keeping the same id.
                     edited_strategy = build_strategy(
@@ -281,19 +301,34 @@ class TestExecuteUserActionStrategyCrud:
                         [
                             (doomed_create.id, protocol_models.UserActionStatus.FAILED),
                             (happy_create.id, protocol_models.UserActionStatus.COMPLETED),
+                            (second_version_create.id, protocol_models.UserActionStatus.COMPLETED),
                             (edit_strategy_action.id, protocol_models.UserActionStatus.COMPLETED),
                         ],
                     )
                     persisted_edited_strategy = strategy_provider.get_item(
                         user_id,
-                        _FUNCTIONAL_STRATEGY_ID,
+                        strategy_keys.strategy_item_key(
+                            _FUNCTIONAL_STRATEGY_ID,
+                            _FUNCTIONAL_STRATEGY_VERSION,
+                        ),
                     )
                     assert persisted_edited_strategy.name == "Functional strategy renamed"
+                    assert (
+                        strategy_provider.get_item(
+                            user_id,
+                            strategy_keys.strategy_item_key(
+                                _FUNCTIONAL_STRATEGY_ID,
+                                _FUNCTIONAL_STRATEGY_VERSION_V2,
+                            ),
+                        ).name
+                        == "Functional strategy v2"
+                    )
 
-                    # Step 4 — Delete: remove strategy from provider; listing gains COMPLETED delete row.
+                    # Step 4 — Delete: remove one version from provider; other version remains.
                     delete_strategy_action = build_delete_strategy_user_action(
                         user_action_id="ua-strategy-delete",
                         strategy_id=_FUNCTIONAL_STRATEGY_ID,
+                        version=_FUNCTIONAL_STRATEGY_VERSION,
                     )
                     await _run_user_action_to_completion(user_id, delete_strategy_action)
 
@@ -304,6 +339,7 @@ class TestExecuteUserActionStrategyCrud:
                         [
                             (doomed_create.id, protocol_models.UserActionStatus.FAILED),
                             (happy_create.id, protocol_models.UserActionStatus.COMPLETED),
+                            (second_version_create.id, protocol_models.UserActionStatus.COMPLETED),
                             (edit_strategy_action.id, protocol_models.UserActionStatus.COMPLETED),
                             (delete_strategy_action.id, protocol_models.UserActionStatus.COMPLETED),
                         ],
@@ -314,10 +350,16 @@ class TestExecuteUserActionStrategyCrud:
                     assert isinstance(delete_inner, protocol_models.StrategyActionResult)
                     assert delete_inner.error_message is None
 
-                    # Step: Collection layer confirms strategy delete (no item, empty list).
                     with pytest.raises(octobot_sync.sync.ItemNotFoundError):
-                        strategy_provider.get_item(user_id, _FUNCTIONAL_STRATEGY_ID)
-                    assert strategy_provider.list_items(user_id) == []
+                        strategy_provider.get_item(
+                            user_id,
+                            strategy_keys.strategy_item_key(
+                                _FUNCTIONAL_STRATEGY_ID,
+                                _FUNCTIONAL_STRATEGY_VERSION,
+                            ),
+                        )
+                    assert len(strategy_provider.list_items(user_id)) == 1
+                    assert strategy_provider.list_items(user_id)[0].version == _FUNCTIONAL_STRATEGY_VERSION_V2
         finally:
             # Step: Tear down wallet task and restore prior user-root path.
             if authentication_instance is not None:

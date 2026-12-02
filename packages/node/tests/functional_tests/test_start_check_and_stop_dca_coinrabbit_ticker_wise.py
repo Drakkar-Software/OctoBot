@@ -127,6 +127,7 @@ class TestCoinrabbitTickerWiseDCADbosIntegration:
     @pytest.mark.asyncio
     async def test_create_dca_buy_on_ticker_wise_pair_then_stop(
         self,
+        tmp_path,
         temp_dbos_scheduler,
         skip_on_exchange_proxy_error,
     ):
@@ -178,129 +179,126 @@ class TestCoinrabbitTickerWiseDCADbosIntegration:
                     ),
                 ),
             ),
-            mock.patch(
-                "octobot_sync.sync.collection_providers.StrategyProvider.instance",
-                return_value=mock.Mock(
-                    get_item=mock.Mock(
-                        return_value=coinrabbit_dca_util.seeded_dca_strategy_for_coinrabbit_wallet(
-                            stored_strategy_id=coinrabbit_dca_util.COINRABBIT_DCA_DEFAULT_STRATEGY_ID,
-                        ),
-                    ),
-                ),
-            ),
         ):
-            workflow_common_module.seed_empty_account_trading_state(user_id, _DCA_ACCOUNT_ID)
-            try:
-                await asyncio.wait_for(
-                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                        temp_dbos_scheduler,
-                        create_user_action,
-                        user_id,
-                    ),
-                    timeout=_T_ENQUEUE_SECONDS,
-                )
-            except TimeoutError as exc:
-                raise AssertionError("execute_user_action timed out enqueueing automation workflow") from exc
-
-            await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
+            with workflow_common_module.use_seeded_functional_strategy_provider(
+                base_folder=tmp_path / "functional-strategies",
                 user_id=user_id,
-                user_action_id=create_user_action.id,
-                expected_workflow_id=None,
-            )
-
-            metadata_automation_id = user_action_assertions_module.resolve_create_automation_metadata_id(
-                create_user_action,
-            )
-            parent_automation_id = await user_action_assertions_module.get_created_automation_id_from_user_action(
-                user_action_id=create_user_action.id,
-                user_id=user_id,
-            )
-
-            async def _enqueue_forced_trigger(user_action_id: str) -> None:
-                signal_user_action = workflow_common_module.build_forced_trigger_signal_user_action(
-                    automation_id=parent_automation_id,
-                    user_action_id=user_action_id,
-                )
-                await workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                    temp_dbos_scheduler,
-                    signal_user_action,
-                    user_id,
-                )
-                await user_action_assertions_module.assert_user_action_selector_completed_automation_signal(
+                strategies=coinrabbit_dca_util.seeded_dca_strategy_for_coinrabbit_wallet(
+                    stored_strategy_id=coinrabbit_dca_util.COINRABBIT_DCA_DEFAULT_STRATEGY_ID,
+                ),
+            ):
+                workflow_common_module.seed_empty_account_trading_state(user_id, _DCA_ACCOUNT_ID)
+                try:
+                    await asyncio.wait_for(
+                        workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                            temp_dbos_scheduler,
+                            create_user_action,
+                            user_id,
+                        ),
+                        timeout=_T_ENQUEUE_SECONDS,
+                    )
+                except TimeoutError as exc:
+                    raise AssertionError("execute_user_action timed out enqueueing automation workflow") from exc
+    
+                await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
                     user_id=user_id,
-                    user_action_id=signal_user_action.id,
+                    user_action_id=create_user_action.id,
+                    expected_workflow_id=None,
                 )
-
-            await _enqueue_forced_trigger("ua-signal-coinrabbit-dca-initial")
-
-            reference_after_init = initial_reference
-            buy_deadline = time.monotonic() + _T_DCA_BUY_SECONDS
-            elements_after_buy: typing.Any = None
-            last_seen_elements: typing.Any = None
-            forced_trigger_counter = 0
-            while time.monotonic() < buy_deadline:
-                for workflow_row in await temp_dbos_scheduler.INSTANCE.list_workflows_async():
-                    if automation_states_loader_module.get_automation_id(workflow_row) != metadata_automation_id:
-                        continue
-                    reader = automation_states_loader_module.get_automation_state_reader(workflow_row)
-                    if reader is None:
-                        continue
-                    candidate_elements = reader.state.automation.exchange_account_elements
-                    last_seen_elements = candidate_elements
-                    btc_total = _portfolio_btc_total(candidate_elements)
-                    reference_total = _portfolio_reference_total(candidate_elements)
-                    if btc_total > 0 and reference_total < reference_after_init:
-                        elements_after_buy = candidate_elements
-                        break
-                if elements_after_buy is not None:
-                    break
-                forced_trigger_counter += 1
-                if forced_trigger_counter % 20 == 0:
-                    await _enqueue_forced_trigger(f"ua-signal-coinrabbit-dca-retry-{forced_trigger_counter}")
-                await asyncio.sleep(workflow_common_module.DEFAULT_WORKFLOW_POLL_INTERVAL_SECONDS)
-            else:
-                last_portfolio = exchange_account_elements_access_module.portfolio_content_from_elements(
-                    last_seen_elements
+    
+                metadata_automation_id = user_action_assertions_module.resolve_create_automation_metadata_id(
+                    create_user_action,
                 )
-                pytest.fail(
-                    "Timed out waiting for DCA market buy on "
-                    f"{coinrabbit_dca_util.TRADED_SYMBOL} with portfolio delta; "
-                    f"last portfolio keys={list(last_portfolio.keys()) if last_portfolio else 'n/a'}"
+                parent_automation_id = await user_action_assertions_module.get_created_automation_id_from_user_action(
+                    user_action_id=create_user_action.id,
+                    user_id=user_id,
                 )
-
-            assert _has_filled_market_buy_on_traded_symbol(elements_after_buy) or _portfolio_btc_total(
-                elements_after_buy
-            ) > 0, (
-                "expected a filled/closed market buy or buy trade on "
-                f"{coinrabbit_dca_util.TRADED_SYMBOL}"
-            )
-
-            stop_user_action = workflow_common_module.build_stop_user_action(
-                automation_id=parent_automation_id,
-                user_action_id="ua-stop-coinrabbit-dca-functional",
-            )
-            try:
-                await asyncio.wait_for(
-                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+    
+                async def _enqueue_forced_trigger(user_action_id: str) -> None:
+                    signal_user_action = workflow_common_module.build_forced_trigger_signal_user_action(
+                        automation_id=parent_automation_id,
+                        user_action_id=user_action_id,
+                    )
+                    await workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
                         temp_dbos_scheduler,
-                        stop_user_action,
+                        signal_user_action,
                         user_id,
-                    ),
-                    timeout=_T_STOP_SEND_SECONDS,
+                    )
+                    await user_action_assertions_module.assert_user_action_selector_completed_automation_signal(
+                        user_id=user_id,
+                        user_action_id=signal_user_action.id,
+                    )
+    
+                await _enqueue_forced_trigger("ua-signal-coinrabbit-dca-initial")
+    
+                reference_after_init = initial_reference
+                buy_deadline = time.monotonic() + _T_DCA_BUY_SECONDS
+                elements_after_buy: typing.Any = None
+                last_seen_elements: typing.Any = None
+                forced_trigger_counter = 0
+                while time.monotonic() < buy_deadline:
+                    for workflow_row in await temp_dbos_scheduler.INSTANCE.list_workflows_async():
+                        if automation_states_loader_module.get_automation_id(workflow_row) != metadata_automation_id:
+                            continue
+                        reader = automation_states_loader_module.get_automation_state_reader(workflow_row)
+                        if reader is None:
+                            continue
+                        candidate_elements = reader.state.automation.exchange_account_elements
+                        last_seen_elements = candidate_elements
+                        btc_total = _portfolio_btc_total(candidate_elements)
+                        reference_total = _portfolio_reference_total(candidate_elements)
+                        if btc_total > 0 and reference_total < reference_after_init:
+                            elements_after_buy = candidate_elements
+                            break
+                    if elements_after_buy is not None:
+                        break
+                    forced_trigger_counter += 1
+                    if forced_trigger_counter % 20 == 0:
+                        await _enqueue_forced_trigger(f"ua-signal-coinrabbit-dca-retry-{forced_trigger_counter}")
+                    await asyncio.sleep(workflow_common_module.DEFAULT_WORKFLOW_POLL_INTERVAL_SECONDS)
+                else:
+                    last_portfolio = exchange_account_elements_access_module.portfolio_content_from_elements(
+                        last_seen_elements
+                    )
+                    pytest.fail(
+                        "Timed out waiting for DCA market buy on "
+                        f"{coinrabbit_dca_util.TRADED_SYMBOL} with portfolio delta; "
+                        f"last portfolio keys={list(last_portfolio.keys()) if last_portfolio else 'n/a'}"
+                    )
+    
+                assert _has_filled_market_buy_on_traded_symbol(elements_after_buy) or _portfolio_btc_total(
+                    elements_after_buy
+                ) > 0, (
+                    "expected a filled/closed market buy or buy trade on "
+                    f"{coinrabbit_dca_util.TRADED_SYMBOL}"
                 )
-            except TimeoutError as exc:
-                raise AssertionError("execute_user_action stop timed out") from exc
-
-            await user_action_assertions_module.assert_user_action_selector_completed_automation_stop(
-                user_id=user_id,
-                user_action_id=stop_user_action.id,
-            )
-
-            final_output_text = await workflow_common_module.wait_for_stop_success_output(
-                temp_dbos_scheduler,
-                metadata_automation_id,
-                _T_STOP_COMPLETE_SECONDS,
-            )
-            assert final_output_text is not None
-            parsed_final = workflow_common_module.parse_automation_workflow_output(final_output_text)
-            assert parsed_final.error is None
+    
+                stop_user_action = workflow_common_module.build_stop_user_action(
+                    automation_id=parent_automation_id,
+                    user_action_id="ua-stop-coinrabbit-dca-functional",
+                )
+                try:
+                    await asyncio.wait_for(
+                        workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                            temp_dbos_scheduler,
+                            stop_user_action,
+                            user_id,
+                        ),
+                        timeout=_T_STOP_SEND_SECONDS,
+                    )
+                except TimeoutError as exc:
+                    raise AssertionError("execute_user_action stop timed out") from exc
+    
+                await user_action_assertions_module.assert_user_action_selector_completed_automation_stop(
+                    user_id=user_id,
+                    user_action_id=stop_user_action.id,
+                )
+    
+                final_output_text = await workflow_common_module.wait_for_stop_success_output(
+                    temp_dbos_scheduler,
+                    metadata_automation_id,
+                    _T_STOP_COMPLETE_SECONDS,
+                )
+                assert final_output_text is not None
+                parsed_final = workflow_common_module.parse_automation_workflow_output(final_output_text)
+                assert parsed_final.error is None
