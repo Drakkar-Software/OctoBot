@@ -1158,6 +1158,9 @@ class DCATradingMode(trading_modes.AbstractTradingMode):
         trading_pairs = trading_config.get(cls.TRADING_PAIRS) or []
         return list_util.deduplicate([symbol for symbol in trading_pairs if symbol])
 
+    def should_honor_dsl_waiting_interval_on_recall(self) -> bool:
+        return self.trigger_mode is TriggerMode.TIME_BASED
+
     def get_time_before_next_execution(self) -> float:
         if self.trigger_mode is TriggerMode.TIME_BASED:
             return self.minutes_before_next_buy * commons_constants.MINUTE_TO_SECONDS

@@ -205,6 +205,19 @@ class TestDCATradingModeGetTentacleConfigTradedSymbols:
         assert dca_trading.DCATradingMode.get_tentacle_config_traded_symbols({}, "USDC") == []
 
 
+class TestDCATradingModeShouldHonorDslWaitingIntervalOnRecall:
+    async def test_true_only_for_time_based_trigger_mode(self, tools):
+        mode, _producer, _consumer, _trader = await _init_mode(tools, _get_config(tools, {}))
+        mode.trigger_mode = dca_trading.TriggerMode.TIME_BASED
+        assert mode.should_honor_dsl_waiting_interval_on_recall() is True
+
+        mode.trigger_mode = dca_trading.TriggerMode.MAXIMUM_EVALUATORS_SIGNALS_BASED
+        assert mode.should_honor_dsl_waiting_interval_on_recall() is False
+
+        mode.trigger_mode = dca_trading.TriggerMode.ALWAYS_TRIGGER_LONG
+        assert mode.should_honor_dsl_waiting_interval_on_recall() is False
+
+
 class TestDCATradingModeGetDslDependencies:
 
     def test_returns_symbol_dependencies_without_time_frame_when_time_frames_empty(self):

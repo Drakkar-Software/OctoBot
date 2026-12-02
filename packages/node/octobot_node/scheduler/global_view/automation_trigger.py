@@ -17,6 +17,17 @@ def _logger():
     return octobot_commons_logging.get_logger("GlobalViewAutomationTrigger")
 
 
+def _format_matched_orders_for_log(matched_orders: list[protocol_models.OrderSummary]) -> str:
+    sorted_orders = sorted(
+        matched_orders,
+        key=lambda order_summary: (order_summary.id, order_summary.symbol),
+    )
+    return ", ".join(
+        f"id={order_summary.id} symbol={order_summary.symbol}"
+        for order_summary in sorted_orders
+    )
+
+
 async def account_has_bound_running_automation(user_id: str, account_id: str) -> bool:
     automation_states = await scheduler_api.get_automation_states(user_id)
     for automation_state in automation_states:
@@ -36,7 +47,14 @@ async def trigger_account_automations(
     if not changed_order_ids:
         return
     matching_automations = await _matching_automations(user_id, account_id, changed_order_ids)
-    for automation_state in matching_automations:
+    logger = _logger()
+    for automation_state, matched_orders in matching_automations:
+        logger.info(
+            "Triggering automation from changed open orders (account_id=%s, automation_id=%s, matched_orders=%s)",
+            account_id,
+            automation_state.id,
+            _format_matched_orders_for_log(matched_orders),
+        )
         await _trigger_automation_and_wait(user_id, automation_state.id)
 
 
@@ -44,21 +62,23 @@ async def _matching_automations(
     user_id: str,
     account_id: str,
     changed_order_ids: set[str],
-) -> list[protocol_models.AutomationState]:
+) -> list[tuple[protocol_models.AutomationState, list[protocol_models.OrderSummary]]]:
     automation_states = await scheduler_api.get_automation_states(user_id)
-    matching_automations: list[protocol_models.AutomationState] = []
+    matching_automations: list[
+        tuple[protocol_models.AutomationState, list[protocol_models.OrderSummary]]
+    ] = []
     for automation_state in automation_states:
         if automation_state.status != protocol_models.WorkflowStatus.RUNNING:
             continue
         if not automation_state.exchange_account_ids or account_id not in automation_state.exchange_account_ids:
             continue
-        automation_order_ids = {
-            str(order_summary.id)
+        matched_orders = [
+            order_summary
             for order_summary in (automation_state.orders or [])
-            if order_summary.id
-        }
-        if automation_order_ids.intersection(changed_order_ids):
-            matching_automations.append(automation_state)
+            if order_summary.id and str(order_summary.id) in changed_order_ids
+        ]
+        if matched_orders:
+            matching_automations.append((automation_state, matched_orders))
     return matching_automations
 
 

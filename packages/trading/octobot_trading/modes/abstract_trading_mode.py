@@ -388,6 +388,9 @@ class AbstractTradingMode(abstract_tentacle.AbstractTentacle):
     def get_dsl_recall_reset_to_action_id(self, param_by_name: dict) -> typing.Optional[str]:
         return None
 
+    def should_honor_dsl_waiting_interval_on_recall(self) -> bool:
+        return False
+
     def enabled_health_check_in_config(self) -> bool:
         try:
             return self.trading_config.get(self.ENABLE_HEALTH_CHECK, False)
