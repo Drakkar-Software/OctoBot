@@ -213,7 +213,7 @@ class TestCreateAutomationExecutor:
             mock.patch(_STRATEGY_PROVIDER_INSTANCE_PATCH) as strategy_mock,
         ):
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         _assert_init_action_matches_minimal_account(
@@ -247,7 +247,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 2
@@ -296,7 +296,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 2
@@ -341,7 +341,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 2
@@ -383,7 +383,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 2
@@ -413,7 +413,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 2
@@ -474,7 +474,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert [action.id for action in actions] == ["action_init", "w1", "w2"]
@@ -536,7 +536,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 2
@@ -632,7 +632,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         main_action = actions[1]
@@ -659,7 +659,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 2
@@ -707,7 +707,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 5
@@ -791,7 +791,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             with pytest.raises(node_errors.InvalidTradingTentaclesConfigurationError):
                 executor._create_automation_actions(user_action)
 
@@ -815,7 +815,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             with pytest.raises(node_errors.InvalidTradingTentaclesConfigurationError):
                 executor._create_automation_actions(user_action)
 
@@ -857,7 +857,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             with pytest.raises(node_errors.InvalidTradingTentaclesConfigurationError):
                 executor._create_automation_actions(user_action)
 
@@ -882,7 +882,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 2
@@ -900,6 +900,7 @@ class TestCreateAutomationExecutor:
         expected_dsl = (
             "run_octobot_process("
             f"{'ua-generic-process'!r}, user_id={_TEST_WALLET_ADDRESS!r}, sync_profile_id={strat_ref.id!r}, "
+            f"sync_profile_version={strat_ref.version!r}, "
             f"exchange_auth_data={dsl_interpreter.format_parameter_value(expected_exchange_auth)}, "
             f"octobot_name={dsl_interpreter.format_parameter_value('generic-process-automation')}, "
             f"{', '.join(action_details_factory._run_octobot_process_recall_kwarg_segments())})"
@@ -935,7 +936,7 @@ class TestCreateAutomationExecutor:
         executor = create_automation_executor.CreateAutomationActionExecutor(_TEST_WALLET_ADDRESS)
         stored = _stored_strategy_matching_reference(strat_ref, generic_process_configuration)
         with mock.patch(_STRATEGY_PROVIDER_INSTANCE_PATCH) as strategy_mock:
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         assert len(actions) == 2
@@ -953,7 +954,7 @@ class TestCreateAutomationExecutor:
         expected_dsl = (
             "run_octobot_process("
             f"{'ua-generic-process-no-account'!r}, user_id={_TEST_WALLET_ADDRESS!r}, "
-            f"sync_profile_id={strat_ref.id!r}, "
+            f"sync_profile_id={strat_ref.id!r}, sync_profile_version={strat_ref.version!r}, "
             f"octobot_name={dsl_interpreter.format_parameter_value('generic-process-no-account')}, "
             f"{', '.join(action_details_factory._run_octobot_process_recall_kwarg_segments())})"
         )
@@ -975,7 +976,7 @@ class TestCreateAutomationExecutor:
         executor = create_automation_executor.CreateAutomationActionExecutor(_TEST_WALLET_ADDRESS)
         stored = _stored_strategy_matching_reference(strat_ref, dca_configuration)
         with mock.patch(_STRATEGY_PROVIDER_INSTANCE_PATCH) as strategy_mock:
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             with pytest.raises(node_errors.InvalidAutomationConfigurationError):
                 executor._create_automation_actions(user_action)
 
@@ -1001,7 +1002,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         main_action = actions[1]
@@ -1030,7 +1031,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         main_action = actions[1]
@@ -1067,7 +1068,7 @@ class TestCreateAutomationExecutor:
             return_value=object(),
         ):
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             with pytest.raises(node_errors.UnsupportedAutomationConfigurationTypeError):
                 executor._create_automation_actions(user_action)
 
@@ -1093,10 +1094,10 @@ class TestCreateAutomationExecutor:
                     _minimal_exchange_account(account_id="acc-1"),
                 )
 
-                def _raise_missing(_wallet: str, sid: str):
-                    raise collection_errors.ItemNotFoundError(sid)
+                def _raise_missing(_wallet: str, strategy_id: str, _version: str):
+                    raise collection_errors.ItemNotFoundError(strategy_id)
 
-                strategy_mock.return_value.get_item.side_effect = _raise_missing
+                strategy_mock.return_value.get_strategy_by_reference.side_effect = _raise_missing
                 await executor.execute(user_action)
 
         with pytest.raises(node_errors.AutomationStrategyNotFoundError):
@@ -1125,14 +1126,6 @@ class TestCreateAutomationExecutor:
         )
         user_action = _user_action_with_context(action_id="ua-version-mismatch", payload=create_payload)
         executor = create_automation_executor.CreateAutomationActionExecutor(_TEST_WALLET_ADDRESS)
-        mismatched_stored = protocol_models.Strategy(
-            id=strat_ref.id,
-            version="different-version",
-            name="Stale version",
-            reference_market="USDT",
-            configuration=protocol_models.StrategyConfiguration(idx),
-        )
-
         async def run_execute():
             with mock.patch(_ACCOUNT_PROVIDER_INSTANCE_PATCH) as account_mock, mock.patch(
                 _STRATEGY_PROVIDER_INSTANCE_PATCH,
@@ -1141,7 +1134,9 @@ class TestCreateAutomationExecutor:
                     account_mock,
                     _minimal_exchange_account(account_id="acc-1"),
                 )
-                strategy_mock.return_value.get_item.return_value = mismatched_stored
+                strategy_mock.return_value.get_strategy_by_reference.side_effect = (
+                    collection_errors.ItemVersionNotFoundError("version mismatch")
+                )
                 await executor.execute(user_action)
 
         with pytest.raises(node_errors.AutomationStrategyVersionMismatchError):
@@ -1177,7 +1172,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         resolved_automation_id, task = asyncio.run(executor._create_automation_task(user_action, actions))
@@ -1215,7 +1210,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             await executor.execute(user_action)
 
         scheduled_task = executor.post_actions.to_create_automation_task
@@ -1254,7 +1249,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             await executor.execute(user_action)
 
         scheduled_task = executor.post_actions.to_create_automation_task
@@ -1298,7 +1293,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, account)
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         _assert_init_action_matches_minimal_account(
@@ -1341,7 +1336,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             await executor.execute(user_action)
 
         scheduled_task = executor.post_actions.to_create_automation_task
@@ -1372,7 +1367,7 @@ class TestCreateAutomationExecutor:
             _STRATEGY_PROVIDER_INSTANCE_PATCH,
         ) as strategy_mock:
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             actions = executor._create_automation_actions(user_action)
 
         _assert_init_action_matches_minimal_account(
@@ -1482,7 +1477,7 @@ class TestCreateAutomationActionExecutorRecordNewAutomationCreated:
             "octobot.community.node_journal.record_new_automation_created_from_strategy",
         ) as record_new_automation_mock:
             _stub_account_provider(account_mock, _minimal_exchange_account(account_id="acc-1"))
-            strategy_mock.return_value.get_item.return_value = stored
+            strategy_mock.return_value.get_strategy_by_reference.return_value = stored
             await executor.execute(user_action)
         record_new_automation_mock.assert_called_once_with(
             user_action.id,

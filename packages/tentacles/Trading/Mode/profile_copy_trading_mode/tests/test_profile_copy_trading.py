@@ -278,7 +278,13 @@ async def test_rebalance_with_pending_open_orders(tools):
     mode.quote_asset_rebalance_ratio_threshold = decimal.Decimal("0.1")
     mode.rebalance_trigger_min_ratio = decimal.Decimal("0.05")
 
-    def _fake_get_holdings_ratio(currency, traded_symbols_only=False, include_assets_in_open_orders=False, coins_whitelist=None):
+    def _fake_get_holdings_ratio(
+        currency,
+        traded_symbols_only=False,
+        include_assets_in_open_orders=False,
+        coins_whitelist=None,
+        use_available=False,
+    ):
         if currency == "BTC":
             return decimal.Decimal("1")
         if currency == "USDT":

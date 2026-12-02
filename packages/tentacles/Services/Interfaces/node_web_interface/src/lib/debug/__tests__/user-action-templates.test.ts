@@ -18,6 +18,7 @@ import {
   TEMPLATE_ACCOUNT_ID,
   TEMPLATE_AUTOMATION_ID,
   TEMPLATE_MASTER_STRATEGY_ID,
+  TEMPLATE_STRATEGY_VERSION,
   userActionTemplateKeyFromActionType,
 } from "@/lib/debug/user-action-templates"
 
@@ -134,6 +135,7 @@ describe("buildUserActionTemplate", () => {
     const strategy = (
       action.configuration as { configuration: Record<string, unknown> }
     ).configuration
+    expect(strategy.version).toBe(TEMPLATE_STRATEGY_VERSION)
     const tradingConfiguration = strategy.configuration as Record<
       string,
       unknown
@@ -347,6 +349,23 @@ describe("buildUserActionTemplate", () => {
     )
   })
 
+  it("builds a strategy edit template with version on the action and nested configuration", () => {
+    const action = buildUserActionTemplate("strategy_edit")
+    const configuration = action.configuration as Record<string, unknown>
+    expect(configuration.action_type).toBe("strategy_edit")
+    expect(configuration.version).toBe(TEMPLATE_STRATEGY_VERSION)
+    const nestedStrategy = configuration.configuration as Record<string, unknown>
+    expect(nestedStrategy.version).toBe(TEMPLATE_STRATEGY_VERSION)
+  })
+
+  it("builds a strategy delete template with version", () => {
+    const action = buildUserActionTemplate("strategy_delete")
+    expect(action.configuration).toMatchObject({
+      action_type: "strategy_delete",
+      version: TEMPLATE_STRATEGY_VERSION,
+    })
+  })
+
   it("builds an update historical exchanges data template", () => {
     const action = buildUserActionTemplate("update_historical_exchanges_data")
     expect(action.id).toContain("update_historical_exchanges_data")
@@ -460,6 +479,7 @@ describe("buildStrategyEditUserActionJson", () => {
     } as Strategy
     const json = JSON.parse(buildStrategyEditUserActionJson(strategy))
     expect(json.configuration.id).toBe("strat-1")
+    expect(json.configuration.version).toBe("1.0.0")
   })
 })
 

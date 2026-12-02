@@ -2168,6 +2168,7 @@
         "required": [
           "action_type",
           "id",
+          "version",
           "configuration"
         ],
         "properties": {
@@ -2176,6 +2177,9 @@
             "description": "strategy_edit"
           },
           "id": {
+            "type": "string"
+          },
+          "version": {
             "type": "string"
           },
           "configuration": {
@@ -2188,7 +2192,8 @@
         "type": "object",
         "required": [
           "action_type",
-          "id"
+          "id",
+          "version"
         ],
         "properties": {
           "action_type": {
@@ -2196,6 +2201,9 @@
             "description": "strategy_delete"
           },
           "id": {
+            "type": "string"
+          },
+          "version": {
             "type": "string"
           }
         }

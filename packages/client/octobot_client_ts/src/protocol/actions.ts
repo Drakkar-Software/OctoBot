@@ -83,11 +83,16 @@ export function buildCreateStrategyConfig(strategy: ProtocolStrategy): CreateStr
 }
 
 export function buildEditStrategyConfig(strategy: ProtocolStrategy): EditStrategyConfiguration {
-  return { id: strategy.id, action_type: 'strategy_edit', configuration: strategy }
+  return {
+    id: strategy.id,
+    version: strategy.version,
+    action_type: 'strategy_edit',
+    configuration: strategy,
+  }
 }
 
-export function buildDeleteStrategyConfig(id: string): DeleteStrategyConfiguration {
-  return { id, action_type: 'strategy_delete' }
+export function buildDeleteStrategyConfig(id: string, version: string): DeleteStrategyConfiguration {
+  return { id, version, action_type: 'strategy_delete' }
 }
 
 // ── Account user-actions (protocol 0.4.0 graph) ──────────────────────────────

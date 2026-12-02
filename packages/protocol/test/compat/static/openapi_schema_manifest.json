@@ -600,11 +600,13 @@
     "kind": "object",
     "properties": {
       "action_type": "ref:UserActionType",
-      "id": "string"
+      "id": "string",
+      "version": "string"
     },
     "required": [
       "action_type",
-      "id"
+      "id",
+      "version"
     ]
   },
   "DetailedAsset": {
@@ -773,12 +775,14 @@
     "properties": {
       "action_type": "ref:UserActionType",
       "configuration": "ref:Strategy",
-      "id": "string"
+      "id": "string",
+      "version": "string"
     },
     "required": [
       "action_type",
       "configuration",
-      "id"
+      "id",
+      "version"
     ]
   },
   "EvaluatorConfiguration": {

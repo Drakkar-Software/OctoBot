@@ -593,10 +593,11 @@ def _child_master_profile_config_kwargs(
     }
 
 
-def _get_sync_strategy(sync_user_id: str, strategy_id: str) -> typing.Any:
-    return collection_providers.StrategyProvider.instance().get_item(
+def _get_sync_strategy(sync_user_id: str, strategy_id: str, strategy_version: str) -> typing.Any:
+    return collection_providers.StrategyProvider.instance().get_strategy_by_reference(
         sync_user_id,
         strategy_id,
+        strategy_version,
     )
 
 
@@ -612,9 +613,18 @@ def _sync_strategy_has_profile_data(strategy: typing.Any) -> bool:
     return configuration.actual_instance.profile_data is not None
 
 
-def _assert_sync_strategy_exists(sync_user_id: str, sync_profile_id: str) -> typing.Any:
+def _assert_sync_strategy_exists(
+    sync_user_id: str,
+    sync_profile_id: str,
+    sync_profile_version: str,
+) -> typing.Any:
     try:
-        return _get_sync_strategy(sync_user_id, sync_profile_id)
+        return _get_sync_strategy(sync_user_id, sync_profile_id, sync_profile_version)
+    except collection_errors.ItemVersionNotFoundError as err:
+        raise commons_errors.DSLInterpreterError(
+            f"sync strategy {sync_profile_id!r} version {sync_profile_version!r} not found "
+            f"for sync user {sync_user_id!r}."
+        ) from err
     except collection_errors.ItemNotFoundError as err:
         raise commons_errors.DSLInterpreterError(
             f"sync strategy {sync_profile_id!r} not found for sync user {sync_user_id!r}."
@@ -643,6 +653,7 @@ async def ensure_user_profile_and_layout(
     exchange_auth_overrides: list[dict] | None = None,
     *,
     sync_profile_id: str | None = None,
+    sync_profile_version: str | None = None,
     user_id: str | None = None,
     octobot_name: str | None = None,
 ) -> dict[str, typing.Any]:
@@ -716,11 +727,19 @@ async def ensure_user_profile_and_layout(
             **_child_master_profile_config_kwargs(working_directory),
         )
     elif sync_profile_id is not None:
+        if not sync_profile_version or not str(sync_profile_version).strip():
+            raise commons_errors.DSLInterpreterError(
+                f"sync_profile_id={sync_profile_id!r} requires sync_profile_version."
+            )
         if not user_id or not str(user_id).strip():
             raise commons_errors.DSLInterpreterError(
                 f"sync_profile_id={sync_profile_id!r} requires user_id."
             )
-        strategy = _assert_sync_strategy_exists(str(user_id), sync_profile_id)
+        strategy = _assert_sync_strategy_exists(
+            str(user_id),
+            sync_profile_id,
+            str(sync_profile_version),
+        )
         if _sync_strategy_has_profile_data(strategy):
             profile_id = sync_profile_id
         else:
@@ -996,6 +1015,15 @@ def create_octobot_process_operators(
                         "Validates the strategy exists in sync for user_id. When the strategy embeds "
                         "profile_data, selects it in child config.json without a local profiles/ tree; "
                         f"otherwise the child uses {DEFAULT_DSL_PROFILE_ID!r} from the executor profiles overlay."
+                    ),
+                    required=False,
+                    type=commons_enums.DslValueType.TEXT.value,
+                    default=None,
+                ),
+                dsl_interpreter.OperatorParameter(
+                    name="sync_profile_version",
+                    description=(
+                        "Strategy version for sync_profile_id. Required whenever sync_profile_id is set."
                     ),
                     required=False,
                     type=commons_enums.DslValueType.TEXT.value,
@@ -1289,6 +1317,7 @@ def create_octobot_process_operators(
                 params.get("profile_data"),
                 exchange_auth_overrides,
                 sync_profile_id=params.get("sync_profile_id"),
+                sync_profile_version=params.get("sync_profile_version"),
                 user_id=params.get("user_id"),
                 octobot_name=params.get("octobot_name"),
             )

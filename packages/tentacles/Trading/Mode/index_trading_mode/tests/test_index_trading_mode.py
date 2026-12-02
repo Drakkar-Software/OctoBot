@@ -1835,7 +1835,7 @@ async def test_ensure_enough_funds_to_buy_after_selling(trading_tools):
         portfolio_rebalancer, "_get_buy_symbols_and_amounts", mock.AsyncMock()
     ) as _get_buy_symbols_and_amounts_mock:
         await portfolio_rebalancer.ensure_enough_funds_to_buy_after_selling()
-        get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+        get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
         _get_buy_symbols_and_amounts_mock.assert_called_once_with(
             mode.indexed_coins_prices,
             decimal.Decimal("2000"),
@@ -1853,6 +1853,8 @@ async def test_can_simply_buy_coins_without_selling(trading_tools):
         return portfolio_rebalancer.can_simply_buy_coins_without_selling(details)
 
     with mock.patch.object(
+        mode.rebalance_actions_planner, "should_use_available_holdings_for_ratios", return_value=False
+    ), mock.patch.object(
         trader.exchange_manager.exchange_personal_data.portfolio_manager.portfolio_value_holder,
         "get_traded_assets_holdings_value", mock.Mock(return_value=decimal.Decimal("2000"))
     ) as get_traded_assets_holdings_value_mock:
@@ -1883,7 +1885,7 @@ async def test_can_simply_buy_coins_without_selling(trading_tools):
             ) as get_currency_portfolio_mock:
                 assert _can_simply_buy() is False
                 _get_simple_buy_coins_mock.assert_called_once_with(details)
-                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
                 get_currency_portfolio_mock.assert_called_once_with("USDT")
                 get_target_ratio_mock.assert_called_once_with("BTC")
                 _get_simple_buy_coins_mock.reset_mock()
@@ -1897,7 +1899,7 @@ async def test_can_simply_buy_coins_without_selling(trading_tools):
             ) as get_currency_portfolio_mock:
                 assert _can_simply_buy() is True
                 _get_simple_buy_coins_mock.assert_called_once_with(details)
-                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
                 get_currency_portfolio_mock.assert_called_once_with("USDT")
                 get_target_ratio_mock.assert_called_once_with("BTC")
                 _get_simple_buy_coins_mock.reset_mock()
@@ -1911,7 +1913,7 @@ async def test_can_simply_buy_coins_without_selling(trading_tools):
             ) as get_currency_portfolio_mock:
                 assert _can_simply_buy() is True
                 _get_simple_buy_coins_mock.assert_called_once_with(details)
-                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
                 get_currency_portfolio_mock.assert_called_once_with("USDT")
                 get_target_ratio_mock.assert_called_once_with("BTC")
                 _get_simple_buy_coins_mock.reset_mock()
@@ -1930,7 +1932,7 @@ async def test_can_simply_buy_coins_without_selling(trading_tools):
                 ) as get_currency_portfolio_mock:
                     assert _can_simply_buy() is False
                     _get_simple_buy_coins_mock.assert_called_once_with(details)
-                    get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+                    get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
                     get_currency_portfolio_mock.assert_called_once_with("USDT")
                     assert get_target_ratio_mock.call_count == 2
                     assert get_target_ratio_mock.mock_calls[0].args[0] == "BTC"
@@ -1947,7 +1949,7 @@ async def test_can_simply_buy_coins_without_selling(trading_tools):
                 ) as get_currency_portfolio_mock:
                     assert _can_simply_buy() is True
                     _get_simple_buy_coins_mock.assert_called_once_with(details)
-                    get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+                    get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
                     get_currency_portfolio_mock.assert_called_once_with("USDT")
                     assert get_target_ratio_mock.call_count == 2
                     assert get_target_ratio_mock.mock_calls[0].args[0] == "BTC"
@@ -2773,6 +2775,8 @@ async def test_split_reference_market_into_targeted_coins(trading_tools):
     is_simple_buy_without_selling = False
     dependencies = trading_signals.get_orders_dependencies([mock.Mock(order_id="123")])
     with mock.patch.object(
+        mode.rebalance_actions_planner, "should_use_available_holdings_for_ratios", return_value=False
+    ), mock.patch.object(
         copy_orders.OrdersInterface,
         "wait_for_orders_to_fill_and_ensure_portfolio_sync",
         mock.AsyncMock(),
@@ -2838,7 +2842,7 @@ async def test_split_reference_market_into_targeted_coins(trading_tools):
                 assert reference_market_reserved == trading_constants.ZERO
                 assert reference_market_to_distribute == reference_market_to_split
                 _get_buy_symbols_and_amounts_mock.reset_mock()
-                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
                 get_currency_portfolio_mock.assert_not_called()
                 _get_simple_buy_coins_mock.assert_not_called()
                 assert _buy_coin_mock.call_count == 2
@@ -2863,7 +2867,7 @@ async def test_split_reference_market_into_targeted_coins(trading_tools):
                 assert reference_market_to_distribute == decimal.Decimal("200")
                 assert reference_market_reserved == decimal.Decimal("1800")
                 _get_buy_symbols_and_amounts_mock.reset_mock()
-                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
                 _buy_coin_mock.reset_mock()
 
             # no bought coin
@@ -2975,7 +2979,7 @@ async def test_split_reference_market_into_targeted_coins(trading_tools):
                 assert reference_market_to_distribute == reference_market_to_split
                 _get_buy_symbols_and_amounts_mock.reset_mock()
                 get_currency_portfolio_mock.assert_not_called()
-                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
                 _get_simple_buy_coins_mock.assert_called_once_with(details)
                 assert _buy_coin_mock.call_count == 1
                 assert _buy_coin_mock.mock_calls[0].args[0] == "ETH/USDT"
@@ -3000,7 +3004,7 @@ async def test_split_reference_market_into_targeted_coins(trading_tools):
                 assert reference_market_to_distribute == decimal.Decimal("400")
                 assert reference_market_reserved == decimal.Decimal("1600")
                 _get_buy_symbols_and_amounts_mock.reset_mock()
-                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None)
+                get_traded_assets_holdings_value_mock.assert_called_once_with("USDT", None, use_available=False)
                 _get_simple_buy_coins_mock.assert_called_once_with(details)
                 _buy_coin_mock.reset_mock()
 
@@ -4274,7 +4278,7 @@ async def test_is_target_config_applied(trading_tools):
         assert mode.rebalance_actions_planner._is_target_config_applied(config_with_valid_distribution, traded_bases) is False
         assert get_holdings_ratio_mock.call_count == 1  # only BTC is considered
         get_holdings_ratio_mock.assert_called_once_with(
-            "BTC", traded_symbols_only=True, include_assets_in_open_orders=False, coins_whitelist=None
+            "BTC", traded_symbols_only=True, include_assets_in_open_orders=False, coins_whitelist=None, use_available=False
         )
         get_holdings_ratio_mock.reset_mock()
     
@@ -4346,7 +4350,7 @@ async def test_is_target_config_applied(trading_tools):
         assert mode.rebalance_actions_planner._is_target_config_applied(config_with_custom_trigger, traded_bases) is False
         assert get_holdings_ratio_mock.call_count == 1  # only BTC is considered
         get_holdings_ratio_mock.assert_called_once_with(
-            "BTC", traded_symbols_only=True, include_assets_in_open_orders=False, coins_whitelist=None
+            "BTC", traded_symbols_only=True, include_assets_in_open_orders=False, coins_whitelist=None, use_available=False
         )
         get_holdings_ratio_mock.reset_mock()
     
@@ -4397,7 +4401,7 @@ async def test_is_target_config_applied(trading_tools):
         assert mode.rebalance_actions_planner._is_target_config_applied(config_with_custom_trigger, traded_bases) is False
         assert get_holdings_ratio_mock.call_count == 1  # only BTC is considered
         get_holdings_ratio_mock.assert_called_once_with(
-            "BTC", traded_symbols_only=True, include_assets_in_open_orders=False, coins_whitelist=None
+            "BTC", traded_symbols_only=True, include_assets_in_open_orders=False, coins_whitelist=None, use_available=False
         )
         get_holdings_ratio_mock.reset_mock()
     
@@ -4456,7 +4460,7 @@ async def test_is_target_config_applied(trading_tools):
         assert mode.rebalance_actions_planner._is_target_config_applied(config_with_valid_distribution, traded_bases) is False
         assert get_holdings_ratio_mock.call_count == 1  # only BTC considered
         get_holdings_ratio_mock.assert_called_once_with(
-            "BTC", traded_symbols_only=True, include_assets_in_open_orders=False, coins_whitelist=None
+            "BTC", traded_symbols_only=True, include_assets_in_open_orders=False, coins_whitelist=None, use_available=False
         )
         get_holdings_ratio_mock.reset_mock()
 

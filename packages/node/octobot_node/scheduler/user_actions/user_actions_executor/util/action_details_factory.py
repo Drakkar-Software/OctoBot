@@ -506,6 +506,7 @@ def generic_process_action_factory(
     *,
     automation_id: str,
     strategy_id: str | None = None,
+    strategy_version: str | None = None,
     octobot_name: str | None = None,
 ) -> flow_entities.AbstractActionDetails:
     exchange_auth_data = None
@@ -516,7 +517,10 @@ def generic_process_action_factory(
         )
     dsl_arguments = [f"{automation_id!r}", f"user_id={user_id!r}"]
     if strategy_id is not None:
+        if not strategy_version or not str(strategy_version).strip():
+            raise ValueError("strategy_id requires a non-empty strategy_version")
         dsl_arguments.append(f"sync_profile_id={strategy_id!r}")
+        dsl_arguments.append(f"sync_profile_version={strategy_version!r}")
     elif generic_process_configuration.profile_data is not None:
         dsl_arguments.append(
             f"profile_data={dsl_interpreter.format_parameter_value(generic_process_configuration.profile_data)}"

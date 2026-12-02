@@ -6,9 +6,15 @@ import pathlib
 import typing
 
 import pytest
+from pydantic import ValidationError
 
 import octobot_protocol.models as protocol_models
 
+
+LEGACY_VERSIONED_USER_ACTION_FILE_RULES: dict[str, str] = {
+    "v1.0.0/user_actions/strategy_delete.json": "legacy_missing_required_strategy_action_version",
+    "v1.0.0/user_actions/strategy_edit.json": "legacy_missing_required_strategy_action_version",
+}
 
 LEGACY_TOP_LEVEL_RULES: dict[str, str] = {
     "strategy_grid_configuration.json": "strict_strategy_parse_fails",
@@ -45,6 +51,10 @@ def classify_legacy_fixture_path(legacy_root: pathlib.Path, legacy_path: pathlib
         return registered_rule
     if path_parts[0].startswith("v"):
         if "user_actions" in path_parts:
+            relative_posix = relative_path.as_posix()
+            override_rule = LEGACY_VERSIONED_USER_ACTION_FILE_RULES.get(relative_posix)
+            if override_rule is not None:
+                return override_rule
             return DEFAULT_VERSIONED_USER_ACTION_RULE
         return DEFAULT_VERSIONED_STATE_RULE
     raise UnregisteredLegacyFixtureError(f"Unknown legacy fixture path: {relative_path}")
@@ -66,6 +76,10 @@ def apply_legacy_fixture_rule(
     payload: dict[str, typing.Any],
     legacy_path: pathlib.Path,
 ) -> None:
+    if rule == "legacy_missing_required_strategy_action_version":
+        with pytest.raises(ValidationError):
+            protocol_models.UserAction.from_json(json.dumps(payload))
+        return
     if rule == "strict_strategy_parse_fails":
         with pytest.raises(ValueError):
             protocol_models.Strategy.from_dict(payload)
