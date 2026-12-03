@@ -24,12 +24,14 @@ class PortfolioInterface:
         traded_symbols_only: bool = False,
         include_assets_in_open_orders: bool = False,
         coins_whitelist: typing.Optional[list] = None,
+        use_available: bool = False,
     ) -> decimal.Decimal:
         ratio = self._exchange_manager.exchange_personal_data.portfolio_manager.portfolio_value_holder.get_holdings_ratio(
             coin,
             traded_symbols_only=traded_symbols_only,
             include_assets_in_open_orders=include_assets_in_open_orders,
             coins_whitelist=coins_whitelist,
+            use_available=use_available,
         )
         return ratio if ratio is not None else trading_constants.ZERO
 
@@ -37,10 +39,11 @@ class PortfolioInterface:
         self,
         unit: str,
         coins_whitelist: typing.Optional[typing.Iterable] = None,
+        use_available: bool = False,
     ) -> decimal.Decimal:
         portfolio_manager = self._exchange_manager.exchange_personal_data.portfolio_manager
         return portfolio_manager.portfolio_value_holder.get_traded_assets_holdings_value(
-            unit, coins_whitelist
+            unit, coins_whitelist, use_available=use_available,
         )
 
     def get_free_reference_market_holding(self, reference_market: str) -> decimal.Decimal:

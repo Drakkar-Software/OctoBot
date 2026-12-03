@@ -149,9 +149,19 @@ describe('createReadOnlyOctoBotClient — strategies', () => {
     const created = await client.strategies.create(dca)
     expect((created.actions[0] as { action_type: string }).action_type).toBe('strategy_create')
     const updated = await client.strategies.update(dca)
-    expect((updated.actions[0] as { action_type: string }).action_type).toBe('strategy_edit')
-    const deleted = await client.strategies.delete(dca.id)
-    expect((deleted.actions[0] as { action_type: string }).action_type).toBe('strategy_delete')
+    const editConfig = updated.actions[0] as {
+      action_type: string
+      version: string
+    }
+    expect(editConfig.action_type).toBe('strategy_edit')
+    expect(editConfig.version).toBe(dca.version)
+    const deleted = await client.strategies.delete(dca.id, dca.version)
+    const deleteConfig = deleted.actions[0] as {
+      action_type: string
+      version: string
+    }
+    expect(deleteConfig.action_type).toBe('strategy_delete')
+    expect(deleteConfig.version).toBe(dca.version)
   })
 })
 

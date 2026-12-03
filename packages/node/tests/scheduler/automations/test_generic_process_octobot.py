@@ -57,9 +57,14 @@ class TestCreateGenericProcessBotCreatesMissingStrategy:
             ):
                 automation_id = await create_generic_process_bot(user_id, "My manual OctoBot")
 
+            import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
+
             stored_strategy = collection_providers_module.StrategyProvider.instance().get_item(
                 user_id,
-                octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
+                strategy_keys.strategy_item_key(
+                    octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
+                    octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_VERSION,
+                ),
             )
             assert stored_strategy.reference_market == commons_constants_module.DEFAULT_REFERENCE_MARKET
             generic_process_configuration = stored_strategy.configuration.actual_instance
@@ -81,6 +86,7 @@ class TestCreateGenericProcessBotReusesExistingStrategy:
         import octobot_commons.user_root_folder_provider as user_root_folder_provider_module
         import octobot_node.constants as octobot_node_constants_module
         import octobot_sync.sync.collection_providers as collection_providers_module
+        import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
         import octobot.community.authentication as community_authentication_module
         from tests.functional_tests.util import authenticator_mocks as authenticator_mocks_module
         from tests.functional_tests.util import workflow_common as workflow_common_module
@@ -104,12 +110,18 @@ class TestCreateGenericProcessBotReusesExistingStrategy:
                 first_automation_id = await create_generic_process_bot(user_id, "First manual OctoBot")
                 strategy_after_first_create = collection_providers_module.StrategyProvider.instance().get_item(
                     user_id,
-                    octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
+                    strategy_keys.strategy_item_key(
+                        octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
+                        octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_VERSION,
+                    ),
                 )
                 second_automation_id = await create_generic_process_bot(user_id, "Second manual OctoBot")
                 strategy_after_second_create = collection_providers_module.StrategyProvider.instance().get_item(
                     user_id,
-                    octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
+                    strategy_keys.strategy_item_key(
+                        octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
+                        octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_VERSION,
+                    ),
                 )
 
             assert first_automation_id != second_automation_id

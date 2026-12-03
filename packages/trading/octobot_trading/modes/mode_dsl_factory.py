@@ -13,6 +13,7 @@
 #
 #  You should have received a copy of the GNU Lesser General Public
 #  License along with this library.
+import datetime
 import json
 import time
 import typing
@@ -234,12 +235,69 @@ class TradingModeOperator(
                 trading_modes.append(trading_mode)
         return trading_modes
 
+    def _remaining_waiting_time(self, param_by_name: dict[str, typing.Any]) -> typing.Optional[float]:
+        last_execution_result = self.get_last_execution_result(param_by_name)
+        if not last_execution_result:
+            return None
+        waiting_time = last_execution_result.get(
+            dsl_interpreter.ReCallingOperatorResultKeys.WAITING_TIME.value
+        )
+        last_execution_time = last_execution_result.get(
+            dsl_interpreter.ReCallingOperatorResultKeys.LAST_EXECUTION_TIME.value
+        )
+        if waiting_time is None or last_execution_time is None:
+            return None
+        try:
+            waiting_time_float = float(waiting_time)
+            last_execution_time_float = float(last_execution_time)
+        except (TypeError, ValueError):
+            return None
+        current_time = time.time()
+        return waiting_time_float - (current_time - last_execution_time_float)
+
+    def _create_skipped_waiting_interval_result(
+        self,
+        trading_mode: "octobot_trading.modes.abstract_trading_mode.AbstractTradingMode",
+        param_by_name: dict[str, typing.Any],
+        remaining_waiting_time: float,
+    ) -> dsl_interpreter.ReCallingOperatorResult:
+        current_time = time.time()
+        next_accepted_at = datetime.datetime.fromtimestamp(
+            current_time + remaining_waiting_time,
+            tz=datetime.timezone.utc,
+        ).isoformat()
+        self._get_logger().info(
+            "Skipping trading mode trigger while waiting interval remains "
+            "(mode=%s, remaining_seconds=%s, next_accepted_at=%s)",
+            trading_mode.get_name(),
+            remaining_waiting_time,
+            next_accepted_at,
+        )
+        return self.create_re_callable_result(
+            self.get_name(),
+            waiting_time=remaining_waiting_time,
+            last_execution_time=current_time,
+            state=self.get_previous_state(param_by_name) or {},
+            reset_to_id=trading_mode.get_dsl_recall_reset_to_action_id(param_by_name),
+        )
+
     async def _execute_trading_mode(
         self,
         trading_mode: "octobot_trading.modes.abstract_trading_mode.AbstractTradingMode",
         matrix_id: str,
         param_by_name: dict[str, typing.Any],
     ) -> dsl_interpreter.ReCallingOperatorResult:
+        remaining_waiting_time = self._remaining_waiting_time(param_by_name)
+        if (
+            trading_mode.should_honor_dsl_waiting_interval_on_recall()
+            and remaining_waiting_time is not None
+            and remaining_waiting_time > 0
+        ):
+            return self._create_skipped_waiting_interval_result(
+                trading_mode,
+                param_by_name,
+                remaining_waiting_time,
+            )
         last_execution_time = time.time()
         manual_trigger_kwargs = {"matrix_id": matrix_id}
         if isinstance(trading_mode.symbol, str):
@@ -304,7 +362,7 @@ class TradingModeOperator(
         )
         if (
             not self.get_last_execution_result(param_by_name)
-            and param_by_name.get(ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION, True)
+            and param_by_name.get(ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION)
         ):
             try:
                 # this is the first execution, optimize initial portfolio
@@ -428,7 +486,8 @@ def create_trading_mode_operator(
                     description="Enable initial portfolio optimization",
                     required=False,
                     type=common_enums.DslValueType.BOOLEAN.value,
-                    default=True),
+                    default=trading_mode_class.ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT,
+                ),
                 dsl_interpreter.OperatorParameter(
                     name=DAG_RESET_TO_ACTION_ID,
                     description="DAG action id to reset to after execution",

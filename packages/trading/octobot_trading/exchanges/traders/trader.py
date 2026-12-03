@@ -643,11 +643,16 @@ class Trader(util.Initializable):
                     err, True, f"Failed to cancel order {logging.get_private_minimized_message_if_necessary(order)}"
                 )
                 return False
-            if skip_pending_cancel_status:
+            if order_status is enums.OrderStatus.PENDING_CANCEL and (
+                skip_pending_cancel_status
+                or not self.exchange_manager.exchange_personal_data.orders_manager.enable_order_auto_synchronization
+            ):
                 self.logger.info(
-                    f"Skipping PENDING_CANCEL status after cancel request "
-                    f"(exchange returned {order_status}): treating as CANCELED for "
-                    f"{logging.get_private_minimized_message_if_necessary(order)}"
+                    f"Treating PENDING_CANCEL as CANCELED "
+                    f"(skip_pending_cancel_status={skip_pending_cancel_status}, "
+                    f"order_auto_synchronization="
+                    f"{self.exchange_manager.exchange_personal_data.orders_manager.enable_order_auto_synchronization}) "
+                    f"for {logging.get_private_minimized_message_if_necessary(order)}"
                 )
                 order_status = enums.OrderStatus.CANCELED
             is_order_refreshing = order.is_refreshing()

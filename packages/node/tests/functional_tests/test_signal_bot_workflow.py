@@ -27,7 +27,7 @@ _GRID_AUTOMATION_CONFIGURATION_ID = "d4e5f6a7-b8c9-4012-d345-6789abcdef04"
 
 @pytest.mark.asyncio
 class TestSignalBotWorkflowEndToEnd:
-    async def test_start_signal_buy_cancel_stop_lifecycle(self, temp_dbos_scheduler):
+    async def test_start_signal_buy_cancel_stop_lifecycle(self, tmp_path, temp_dbos_scheduler):
         patched_fetch_tickers = price_mocks_module.tickers_repository_fetch_tickers_btc_usdc_close_override(
             lambda: 100000.0,
         )
@@ -75,82 +75,79 @@ class TestSignalBotWorkflowEndToEnd:
                     ),
                 ),
             ),
-            mock.patch(
-                "octobot_sync.sync.collection_providers.StrategyProvider.instance",
-                return_value=mock.Mock(
-                    get_item=mock.Mock(
-                        return_value=signal_bot_sim_util.seeded_signal_bot_strategy_for_functional_wallet(
-                            stored_strategy_id=signal_bot_sim_util.SIMULATOR_SIGNAL_BOT_DEFAULT_STRATEGY_ID,
-                        ),
-                    ),
-                ),
-            ),
             mock.patch.object(octobot_node_config.settings, "TASKS_SERVER_RSA_PRIVATE_KEY", None),
             mock.patch.object(octobot_node_config.settings, "TASKS_SERVER_ECDSA_PRIVATE_KEY", None),
         ):
-            workflow_common_module.seed_empty_account_trading_state(user_id, _GRID_ACCOUNT_ID)
-            parent_automation_id = _GRID_AUTOMATION_CONFIGURATION_ID
-            await asyncio.wait_for(
-                workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                    temp_dbos_scheduler,
-                    create_user_action,
-                    user_id,
-                ),
-                timeout=_T_ENQUEUE_SECONDS,
-            )
-            await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
+            with workflow_common_module.use_seeded_functional_strategy_provider(
+                base_folder=tmp_path / "functional-strategies",
                 user_id=user_id,
-                user_action_id=create_user_action.id,
-                expected_workflow_id=None,
-            )
-
-            await signal_bot_sim_util.wait_for_signal_exchange_context_ready(
-                temp_dbos_scheduler,
-                parent_automation_id,
-                user_id,
-                _T_IDLE_SECONDS,
-            )
-
-            signal_user_action = workflow_common_module.build_actions_signal_user_action(
-                automation_id=parent_automation_id,
-                user_action_id="ua-signal-bot-functional",
-                signal_payload=[
-                    {
-                        "signal": (
-                            "SYMBOL=BTC/USDC\nSIGNAL=buy\nVOLUME=0.00001\n"
-                            "TAKE_PROFIT_PRICE=10%"
-                        ),
-                    },
-                    {"signal": "SYMBOL=BTC/USDC\nSIGNAL=cancel"},
-                ],
-            )
-            await asyncio.wait_for(
-                workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                    temp_dbos_scheduler,
-                    signal_user_action,
-                    user_id,
+                strategies=signal_bot_sim_util.seeded_signal_bot_strategy_for_functional_wallet(
+                    stored_strategy_id=signal_bot_sim_util.SIMULATOR_SIGNAL_BOT_DEFAULT_STRATEGY_ID,
                 ),
-                timeout=_T_SIGNAL_SECONDS,
-            )
-            await user_action_assertions_module.assert_user_action_selector_completed_automation_signal(
-                user_id=user_id,
-                user_action_id=signal_user_action.id,
-                expected_signal_execution_result_count=2,
-            )
+            ):
+                workflow_common_module.seed_empty_account_trading_state(user_id, _GRID_ACCOUNT_ID)
+                parent_automation_id = _GRID_AUTOMATION_CONFIGURATION_ID
+                await asyncio.wait_for(
+                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                        temp_dbos_scheduler,
+                        create_user_action,
+                        user_id,
+                    ),
+                    timeout=_T_ENQUEUE_SECONDS,
+                )
+                await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
+                    user_id=user_id,
+                    user_action_id=create_user_action.id,
+                    expected_workflow_id=None,
+                )
 
-            stop_user_action = workflow_common_module.build_stop_user_action(
-                automation_id=parent_automation_id,
-                user_action_id="ua-signal-bot-stop",
-            )
-            await asyncio.wait_for(
-                workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                await signal_bot_sim_util.wait_for_signal_exchange_context_ready(
                     temp_dbos_scheduler,
-                    stop_user_action,
+                    parent_automation_id,
                     user_id,
-                ),
-                timeout=_T_SIGNAL_SECONDS,
-            )
-            await user_action_assertions_module.assert_user_action_selector_completed_automation_stop(
-                user_id=user_id,
-                user_action_id=stop_user_action.id,
-            )
+                    _T_IDLE_SECONDS,
+                )
+
+                signal_user_action = workflow_common_module.build_actions_signal_user_action(
+                    automation_id=parent_automation_id,
+                    user_action_id="ua-signal-bot-functional",
+                    signal_payload=[
+                        {
+                            "signal": (
+                                "SYMBOL=BTC/USDC\nSIGNAL=buy\nVOLUME=0.00001\n"
+                                "TAKE_PROFIT_PRICE=10%"
+                            ),
+                        },
+                        {"signal": "SYMBOL=BTC/USDC\nSIGNAL=cancel"},
+                    ],
+                )
+                await asyncio.wait_for(
+                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                        temp_dbos_scheduler,
+                        signal_user_action,
+                        user_id,
+                    ),
+                    timeout=_T_SIGNAL_SECONDS,
+                )
+                await user_action_assertions_module.assert_user_action_selector_completed_automation_signal(
+                    user_id=user_id,
+                    user_action_id=signal_user_action.id,
+                    expected_signal_execution_result_count=2,
+                )
+
+                stop_user_action = workflow_common_module.build_stop_user_action(
+                    automation_id=parent_automation_id,
+                    user_action_id="ua-signal-bot-stop",
+                )
+                await asyncio.wait_for(
+                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                        temp_dbos_scheduler,
+                        stop_user_action,
+                        user_id,
+                    ),
+                    timeout=_T_SIGNAL_SECONDS,
+                )
+                await user_action_assertions_module.assert_user_action_selector_completed_automation_stop(
+                    user_id=user_id,
+                    user_action_id=stop_user_action.id,
+                )

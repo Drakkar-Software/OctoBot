@@ -63,6 +63,7 @@ class EditStrategyActionExecutor(
         collection_providers.StrategyProvider.instance().update_item(
             self._user_id,
             edit_payload.configuration,
+            lookup_version=edit_payload.version,
         )
         self._mark_user_action_completed(user_action)
         node_journal.record_strategy_edit_succeeded(

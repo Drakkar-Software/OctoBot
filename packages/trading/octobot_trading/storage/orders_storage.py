@@ -35,6 +35,7 @@ import octobot_trading.personal_data.orders.order_factory as order_factory
 
 TO_UPDATE_FROM_EXCHANGE_FETCHED_ORDER_KEYS = [
     enums.ExchangeConstantsOrderColumns.FILLED.value,   # filled is kept between iterations but should be updated by the latest fetched value when it changes
+    enums.ExchangeConstantsOrderColumns.STATUS.value,   # status is updated from open-orders fetch (e.g. pending_creation → open)
 ]
 
 

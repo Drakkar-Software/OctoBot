@@ -1,7 +1,6 @@
 import contextlib
 import typing
 
-import octobot_commons.constants as common_constants
 import octobot_commons.profiles as commons_profiles
 import octobot_commons.logging as commons_logging
 import octobot_trading.api
@@ -12,6 +11,7 @@ import octobot_evaluators.api as evaluators_api
 import octobot_flow.errors
 import octobot_flow.entities
 import octobot_flow.repositories.exchange.exchange_repository_factory as exchange_repository_factory
+import octobot_flow.repositories.exchange.portfolio_repository as portfolio_repository_module
 import octobot_flow.repositories.exchange.tickers_repository as tickers_repository
 import octobot_flow.logic.configuration
 
@@ -89,16 +89,20 @@ class ExchangeContextMixin:
                 price_fallback=self._get_price_from_cached_tickers,
                 matrix_id=matrix_id,
             ) as exchange_manager:
-                portfolio_config = {
-                    asset: portfolio_element[common_constants.PORTFOLIO_TOTAL]
-                    for asset, portfolio_element in exchange_data.portfolio_details.content.items()
-                }
+                is_simulator = profile_data.trader_simulator.enabled
+                portfolio_config = portfolio_repository_module.PortfolioRepository.forced_portfolio_config_from_content(
+                    exchange_data.portfolio_details.content,
+                    include_available=not is_simulator,
+                )
                 portfolio_manager = exchange_manager.exchange_personal_data.portfolio_manager
                 portfolio_manager.apply_forced_portfolio(
                     portfolio_config,
-                    # lock open orders funds in portfolio for simulated trading
-                    update_available_funds_from_open_orders=profile_data.trader_simulator.enabled,
+                    # Sim: totals then reconstruct locks from open orders.
+                    # Real: available already exchange-accurate — do not re-lock here.
+                    update_available_funds_from_open_orders=is_simulator,
                 )
+                if not is_simulator:
+                    portfolio_manager.enable_portfolio_available_update_from_order = True
                 self._exchange_manager = exchange_manager
                 if self.USE_PREDICTIVE_ORDERS_SYNC:
                     async with self._predictive_order_sync_context(

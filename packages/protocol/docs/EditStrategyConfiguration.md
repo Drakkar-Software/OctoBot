@@ -8,6 +8,7 @@ Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **action_type** | [**UserActionType**](UserActionType.md) | strategy_edit | 
 **id** | **str** |  | 
+**version** | **str** |  | 
 **configuration** | [**Strategy**](Strategy.md) |  | 
 
 ## Example

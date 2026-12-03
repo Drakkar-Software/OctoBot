@@ -13,6 +13,7 @@
 #
 #  You should have received a copy of the GNU Lesser General Public
 #  License along with this library.
+import datetime
 import json
 import pytest
 import mock
@@ -54,6 +55,8 @@ def _make_user_input(
 
 
 class FakeTradingModeAlpha:
+    ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT = True
+
     @classmethod
     def get_name(cls) -> str:
         return "FakeTradingModeAlpha"
@@ -88,6 +91,8 @@ class FakeTradingModeAlpha:
 
 
 class FakeTradingModeBeta:
+    ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT = True
+
     @classmethod
     def get_name(cls) -> str:
         return "FakeTradingModeBeta"
@@ -118,6 +123,14 @@ class FakeTradingModeWithoutConfiguredSymbols(FakeTradingModeAlpha):
         return []
 
 
+class FakeTradingModeOptOff(FakeTradingModeAlpha):
+    ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT = False
+
+    @classmethod
+    def get_name(cls) -> str:
+        return "FakeTradingModeOptOff"
+
+
 def _trading_mode_mock(
     *,
     waiting_time=3600.0,
@@ -129,9 +142,24 @@ def _trading_mode_mock(
     m.manual_trigger = mock.AsyncMock()
     m.get_time_before_next_execution = mock.Mock(return_value=waiting_time)
     m.get_dsl_state = mock.Mock(return_value={} if dsl_state is None else dsl_state)
+    m.should_honor_dsl_waiting_interval_on_recall = mock.Mock(return_value=False)
+    m.get_dsl_recall_reset_to_action_id = mock.Mock(return_value=None)
     m.SUPPORTS_INITIAL_PORTFOLIO_OPTIMIZATION = supports_portfolio_optimization
     m.get_name = mock.Mock(return_value=name)
     return m
+
+
+_SKIP_LOG_FORMAT = (
+    "Skipping trading mode trigger while waiting interval remains "
+    "(mode=%s, remaining_seconds=%s, next_accepted_at=%s)"
+)
+
+
+def _last_execution_result_dict(*, waiting_time: float, last_execution_time: float):
+    return {
+        dsl_interpreter.ReCallingOperatorResultKeys.WAITING_TIME.value: waiting_time,
+        dsl_interpreter.ReCallingOperatorResultKeys.LAST_EXECUTION_TIME.value: last_execution_time,
+    }
 
 
 _TEST_MATRIX_ID = "test-matrix-id"
@@ -283,6 +311,18 @@ class TestGetTradingModeMetaParameters:
         assert p.default is True
         assert p.required is False
         assert "initial portfolio optimization" in p.description.lower()
+
+    def test_enable_initial_portfolio_optimization_default_false_when_mode_disables(self):
+        OpCls = trading_mode_dsl_factory.create_trading_mode_operator(
+            FakeTradingModeOptOff,
+            mock.Mock(),
+            {},
+        )
+        meta_by_name = {
+            parameter.name: parameter for parameter in OpCls.get_trading_mode_meta_parameters()
+        }
+        p = meta_by_name[trading_mode_dsl_factory.ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION]
+        assert p.default is False
 
 
 class TestCreateTradingModeOperator:
@@ -750,7 +790,9 @@ class TestPreCompute:
             with mock.patch.object(
                 op,
                 "get_computed_value_by_parameter",
-                return_value={},
+                return_value={
+                    trading_mode_dsl_factory.ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION: True,
+                },
             ):
                 with mock.patch.object(
                     op,
@@ -835,7 +877,9 @@ class TestPreCompute:
             with mock.patch.object(
                 op,
                 "get_computed_value_by_parameter",
-                return_value={},
+                return_value={
+                    trading_mode_dsl_factory.ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION: True,
+                },
             ):
                 with mock.patch.object(
                     op,
@@ -856,6 +900,86 @@ class TestPreCompute:
         logger.exception.assert_called_once()
         tm.manual_trigger.assert_awaited_once()
         assert op.value is not dsl_interpreter.UNINITIALIZED_VALUE
+
+
+class TestExecuteTradingModeWaitingInterval:
+    @staticmethod
+    def _param_with_last_execution(waiting_time: float, last_execution_time: float) -> dict:
+        inner = _last_execution_result_dict(
+            waiting_time=waiting_time,
+            last_execution_time=last_execution_time,
+        )
+        return {
+            dsl_interpreter.ReCallableOperatorMixin.LAST_EXECUTION_RESULT_KEY: {
+                dsl_interpreter.ReCallingOperatorResult.__name__: {
+                    "last_execution_result": inner,
+                },
+            },
+        }
+
+    async def test_skips_manual_trigger_and_logs_when_honor_and_remaining_positive(self):
+        # Honor interval: remaining wait positive — no manual_trigger, skip log emitted
+        op, _exchange_manager = _operator_with_exchange_manager()
+        trading_mode = _trading_mode_mock(waiting_time=604800.0, name="DCATradingMode")
+        trading_mode.should_honor_dsl_waiting_interval_on_recall = mock.Mock(return_value=True)
+        fixed_now = 1_700_000_000.0
+        last_execution_time = fixed_now - 600.0
+        full_waiting_time = 604800.0
+        expected_remaining = full_waiting_time - (fixed_now - last_execution_time)
+        logger = mock.Mock()
+        param_by_name = self._param_with_last_execution(full_waiting_time, last_execution_time)
+        with (
+            mock.patch("octobot_trading.modes.mode_dsl_factory.time.time", return_value=fixed_now),
+            mock.patch.object(op, "_get_logger", return_value=logger),
+        ):
+            result = await op._execute_trading_mode(trading_mode, _TEST_MATRIX_ID, param_by_name)
+        trading_mode.manual_trigger.assert_not_awaited()
+        assert result.last_execution_result[
+            dsl_interpreter.ReCallingOperatorResultKeys.WAITING_TIME.value
+        ] == pytest.approx(expected_remaining)
+        logger.info.assert_called_once_with(
+            _SKIP_LOG_FORMAT,
+            "DCATradingMode",
+            expected_remaining,
+            datetime.datetime.fromtimestamp(
+                fixed_now + expected_remaining,
+                tz=datetime.timezone.utc,
+            ).isoformat(),
+        )
+
+    async def test_triggers_when_honor_but_interval_elapsed(self):
+        # Honor interval: elapsed — manual_trigger runs normally
+        op, _exchange_manager = _operator_with_exchange_manager()
+        trading_mode = _trading_mode_mock(waiting_time=120.0)
+        trading_mode.should_honor_dsl_waiting_interval_on_recall = mock.Mock(return_value=True)
+        fixed_now = 2_000_000.0
+        param_by_name = self._param_with_last_execution(100.0, fixed_now - 500.0)
+        with mock.patch("octobot_trading.modes.mode_dsl_factory.time.time", return_value=fixed_now):
+            await op._execute_trading_mode(trading_mode, _TEST_MATRIX_ID, param_by_name)
+        trading_mode.manual_trigger.assert_awaited_once()
+
+    async def test_triggers_when_honor_false_even_with_remaining(self):
+        # Default modes (e.g. grid): no wait gate even when recall payload has remaining time
+        op, _exchange_manager = _operator_with_exchange_manager()
+        trading_mode = _trading_mode_mock()
+        fixed_now = 1_500_000.0
+        param_by_name = self._param_with_last_execution(3600.0, fixed_now - 10.0)
+        with mock.patch("octobot_trading.modes.mode_dsl_factory.time.time", return_value=fixed_now):
+            await op._execute_trading_mode(trading_mode, _TEST_MATRIX_ID, param_by_name)
+        trading_mode.manual_trigger.assert_awaited_once()
+
+    async def test_triggers_when_last_result_incomplete(self):
+        # Missing last_execution_time in recall — cannot skip, manual_trigger runs
+        op, _exchange_manager = _operator_with_exchange_manager()
+        trading_mode = _trading_mode_mock()
+        trading_mode.should_honor_dsl_waiting_interval_on_recall = mock.Mock(return_value=True)
+        with mock.patch.object(
+            op,
+            "get_last_execution_result",
+            return_value={"waiting_time": 3600.0},
+        ):
+            await op._execute_trading_mode(trading_mode, _TEST_MATRIX_ID, {})
+        trading_mode.manual_trigger.assert_awaited_once()
 
 
 class TestOptimizeInitialPortfolio:

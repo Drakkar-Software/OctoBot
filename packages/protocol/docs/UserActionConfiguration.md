@@ -13,6 +13,7 @@ Name | Type | Description | Notes
 **signal_type** | [**AutomationSignalType**](AutomationSignalType.md) |  | 
 **signal_payload** | [**SignalAutomationConfigurationSignalPayload**](SignalAutomationConfigurationSignalPayload.md) |  | [optional] 
 **account_ids** | **List[str]** |  | 
+**version** | **str** |  | 
 
 ## Example
 

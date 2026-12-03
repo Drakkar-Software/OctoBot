@@ -1,6 +1,7 @@
 import decimal
 import typing
 
+import octobot_commons.constants as common_constants
 import octobot_trading.api as trading_api
 import octobot_trading.personal_data as personal_data
 import octobot_flow.repositories.exchange.base_exchange_repository as base_exchange_repository_import
@@ -10,6 +11,41 @@ import octobot_trading.personal_data as trading_personal_data
 
 
 class PortfolioRepository(base_exchange_repository_import.BaseExchangeRepository):
+
+    @staticmethod
+    def _portfolio_element_total(portfolio_element: dict):
+        if common_constants.PORTFOLIO_TOTAL in portfolio_element:
+            return portfolio_element[common_constants.PORTFOLIO_TOTAL]
+        return portfolio_element["total"]
+
+    @staticmethod
+    def _portfolio_element_available(portfolio_element: dict):
+        if common_constants.PORTFOLIO_AVAILABLE in portfolio_element:
+            return portfolio_element[common_constants.PORTFOLIO_AVAILABLE]
+        if "available" in portfolio_element:
+            return portfolio_element["available"]
+        raise KeyError(common_constants.PORTFOLIO_AVAILABLE)
+
+    @staticmethod
+    def forced_portfolio_config_from_content(
+        portfolio_content: dict,
+        *,
+        include_available: bool,
+    ) -> dict:
+        if include_available:
+            return {
+                asset: {
+                    common_constants.PORTFOLIO_AVAILABLE: PortfolioRepository._portfolio_element_available(
+                        portfolio_element
+                    ),
+                    common_constants.PORTFOLIO_TOTAL: PortfolioRepository._portfolio_element_total(portfolio_element),
+                }
+                for asset, portfolio_element in portfolio_content.items()
+            }
+        return {
+            asset: PortfolioRepository._portfolio_element_total(portfolio_element)
+            for asset, portfolio_element in portfolio_content.items()
+        }
 
     @classmethod
     async def ensure_temporary_balance_channel(cls, exchange_manager) -> None:

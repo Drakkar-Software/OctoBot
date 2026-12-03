@@ -16,7 +16,7 @@ export interface StrategiesApi {
   get(id: string, version?: string, opts?: CallOptions): Promise<ProtocolStrategy | null>
   create(strategy: ProtocolStrategy, opts?: CallOptions): Promise<ActionHandle<ProtocolStrategy>>
   update(strategy: ProtocolStrategy, opts?: CallOptions): Promise<ActionHandle<ProtocolStrategy>>
-  delete(id: string, opts?: CallOptions): Promise<ActionHandle<void>>
+  delete(id: string, version: string, opts?: CallOptions): Promise<ActionHandle<void>>
 }
 
 type StrategyActionConfig = {
@@ -84,10 +84,10 @@ export function createStrategiesApi(session: ClientSession, appendAction: Append
       })()
       return createActionHandle(session, ids, work)
     },
-    async delete(id) {
+    async delete(id, version) {
       const ids: string[] = []
       const work = (async () => {
-        ids.push(await appendAction(buildDeleteStrategyConfig(id)))
+        ids.push(await appendAction(buildDeleteStrategyConfig(id, version)))
       })()
       return createActionHandle(session, ids, work)
     },

@@ -245,6 +245,7 @@ async def test_init_sets_defaults_for_new_position_only_and_started_at(tools):
     mode, trader = tools
 
     assert mode.new_position_only is False
+    assert mode.use_available_holdings_in_holdings_ratio is False
     assert isinstance(mode.started_at, datetime.datetime)
     # started_at should be set to current time (approximately)
     assert (datetime.datetime.now() - mode.started_at).total_seconds() < 5
@@ -277,7 +278,13 @@ async def test_rebalance_with_pending_open_orders(tools):
     mode.quote_asset_rebalance_ratio_threshold = decimal.Decimal("0.1")
     mode.rebalance_trigger_min_ratio = decimal.Decimal("0.05")
 
-    def _fake_get_holdings_ratio(currency, traded_symbols_only=False, include_assets_in_open_orders=False, coins_whitelist=None):
+    def _fake_get_holdings_ratio(
+        currency,
+        traded_symbols_only=False,
+        include_assets_in_open_orders=False,
+        coins_whitelist=None,
+        use_available=False,
+    ):
         if currency == "BTC":
             return decimal.Decimal("1")
         if currency == "USDT":

@@ -19,6 +19,7 @@ import os.path
 import mock
 import decimal
 import asyncio
+import time
 
 import async_channel.util as channel_util
 
@@ -202,6 +203,19 @@ class TestDCATradingModeGetTentacleConfigTradedSymbols:
 
     def test_empty_when_no_trading_pairs(self):
         assert dca_trading.DCATradingMode.get_tentacle_config_traded_symbols({}, "USDC") == []
+
+
+class TestDCATradingModeShouldHonorDslWaitingIntervalOnRecall:
+    async def test_true_only_for_time_based_trigger_mode(self, tools):
+        mode, _producer, _consumer, _trader = await _init_mode(tools, _get_config(tools, {}))
+        mode.trigger_mode = dca_trading.TriggerMode.TIME_BASED
+        assert mode.should_honor_dsl_waiting_interval_on_recall() is True
+
+        mode.trigger_mode = dca_trading.TriggerMode.MAXIMUM_EVALUATORS_SIGNALS_BASED
+        assert mode.should_honor_dsl_waiting_interval_on_recall() is False
+
+        mode.trigger_mode = dca_trading.TriggerMode.ALWAYS_TRIGGER_LONG
+        assert mode.should_honor_dsl_waiting_interval_on_recall() is False
 
 
 class TestDCATradingModeGetDslDependencies:
@@ -885,6 +899,88 @@ async def test_create_create_order_if_possible_with_funds_already_locked(tools):
         mode.cancel_open_orders_at_each_entry = True
         assert await consumer.create_order_if_possible(symbol, None, trading_enums.EvaluatorStates.VERY_LONG.value) == ["orders"]
         create_new_orders_mock.assert_called_once()
+
+
+async def test_cancel_replace_unlocks_quote_with_mid_run_portfolio_updates(tools):
+    update = {
+        trading_constants.CONFIG_BUY_ORDER_AMOUNT: "100q",
+        dca_trading.DCATradingModeConsumer.USE_MARKET_ENTRY_ORDERS: False,
+        dca_trading.DCATradingModeConsumer.USE_TAKE_PROFIT_EXIT_ORDERS: False,
+        dca_trading.DCATradingModeConsumer.SECONDARY_ENTRY_ORDERS_COUNT: 0,
+    }
+    mode, producer, consumer, trader = await _init_mode(tools, _get_config(tools, update))
+    exchange_manager = trader.exchange_manager
+    orders_manager = exchange_manager.exchange_personal_data.orders_manager
+    portfolio_manager = exchange_manager.exchange_personal_data.portfolio_manager
+    symbol = mode.symbol
+    price = decimal.Decimal("1000")
+    locked_quote = decimal.Decimal("900")
+    quote = portfolio_manager.portfolio.portfolio["USDT"]
+
+    existing_order = trading_personal_data.BuyLimitOrder(trader)
+    existing_order.update(
+        order_type=trading_enums.TraderOrderType.BUY_LIMIT,
+        symbol=symbol,
+        current_price=price,
+        quantity=locked_quote / price,
+        price=price,
+    )
+    assert await trader.create_order(existing_order)
+    existing_order.simulated = False
+    if not existing_order.exchange_order_id:
+        existing_order.exchange_order_id = "grid-buy-order-id"
+    locked_amount = trading_personal_data.get_order_locked_amount(
+        existing_order, force_use_origin_quantity_and_price=True
+    )
+
+    quote.available = decimal.Decimal("0")
+    quote.total = decimal.Decimal("1000")
+    available_before_cancel = quote.available
+
+    portfolio_manager.enable_portfolio_available_update_from_order = True
+    orders_manager.enable_order_auto_synchronization = False
+    trader.simulate = False
+    mode.cancel_open_orders_at_each_entry = True
+
+    async def _exchange_create_order(*_args, **kwargs):
+        order_symbol = kwargs["symbol"]
+        quantity = kwargs["quantity"]
+        order_price = kwargs.get("price")
+        return {
+            trading_enums.ExchangeConstantsOrderColumns.SIDE.value: trading_enums.TradeOrderSide.BUY.value,
+            trading_enums.ExchangeConstantsOrderColumns.TYPE.value: trading_enums.TradeOrderType.LIMIT.value,
+            trading_enums.ExchangeConstantsOrderColumns.SYMBOL.value: order_symbol,
+            trading_enums.ExchangeConstantsOrderColumns.AMOUNT.value: float(quantity),
+            trading_enums.ExchangeConstantsOrderColumns.FILLED.value: 0.0,
+            trading_enums.ExchangeConstantsOrderColumns.EXCHANGE_ID.value: "dca-replacement-entry-order",
+            trading_enums.ExchangeConstantsOrderColumns.STATUS.value: trading_enums.OrderStatus.OPEN.value,
+            trading_enums.ExchangeConstantsOrderColumns.PRICE.value: float(order_price),
+            trading_enums.ExchangeConstantsOrderColumns.REMAINING.value: float(quantity),
+            trading_enums.ExchangeConstantsOrderColumns.TIMESTAMP.value: time.time(),
+        }
+
+    with (
+        mock.patch.object(
+            exchange_manager.exchange,
+            "cancel_order",
+            mock.AsyncMock(return_value=trading_enums.OrderStatus.PENDING_CANCEL),
+        ) as cancel_order_mock,
+        mock.patch.object(
+            exchange_manager.exchange,
+            "create_order",
+            mock.AsyncMock(side_effect=_exchange_create_order),
+        ),
+    ):
+        created_orders = await consumer.create_new_orders(
+            symbol, price, trading_enums.EvaluatorStates.VERY_LONG.value
+        )
+
+    cancel_order_mock.assert_called_once()
+    assert len(created_orders) >= 1
+    entry_locked = trading_personal_data.get_order_locked_amount(
+        created_orders[0], force_use_origin_quantity_and_price=True
+    )
+    assert quote.available == available_before_cancel + locked_amount - entry_locked
 
 
 async def test_is_max_asset_ratio_reached(tools):

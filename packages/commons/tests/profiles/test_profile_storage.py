@@ -20,8 +20,6 @@ import octobot_commons.profiles.profile_storage as profile_storage_module
 import octobot_commons.profiles.profile_types.ephemeral_profile as ephemeral_profile_module
 import octobot_commons.profiles.profile_types.sync_profile as sync_profile_module
 import octobot_commons.profiles.profile_data_import as profile_data_import_module
-import octobot_sync.sync.collection_backend.errors as collection_errors
-
 import tests.profiles.conftest as profiles_conftest
 
 pytestmark = pytest.mark.xdist_group(name=profiles_conftest.PROFILES_FS_XDIST_GROUP)
@@ -159,9 +157,7 @@ class TestSyncProfileBackendImportProfileData:
             return strategy
 
         strategy_provider = mock.Mock()
-        strategy_provider.update_item.side_effect = collection_errors.ItemNotFoundError(
-            "missing"
-        )
+        strategy_provider.list_items.return_value = []
         strategy_provider.create_item.side_effect = _create_item
         with mock.patch.object(
             sync_backend,
@@ -212,9 +208,7 @@ class TestSyncProfileBackendDuplicateProfile:
             return strategy
 
         strategy_provider = mock.Mock()
-        strategy_provider.update_item.side_effect = collection_errors.ItemNotFoundError(
-            "missing"
-        )
+        strategy_provider.list_items.return_value = []
         strategy_provider.create_item.side_effect = _create_item
         with mock.patch.object(
             sync_backend,
@@ -598,6 +592,11 @@ class TestSyncProfileBackendSaveProfile:
             },
         }
         strategy_provider = mock.Mock()
+        existing_strategy = sync_backend._profile_data_to_strategy(
+            initial_profile_data,
+            profile,
+        )
+        strategy_provider.list_items.return_value = [existing_strategy]
         strategy_provider.update_item = mock.Mock()
         with mock.patch.object(
             sync_backend,
@@ -614,6 +613,11 @@ class TestSyncProfileBackendSaveProfile:
         assert saved_profile_data.exchanges[0].internal_name == "binance"
         assert saved_profile_data.exchanges[0].exchange_type == "spot"
         strategy_provider.update_item.assert_called_once()
+        strategy_provider.update_item.assert_called_once_with(
+            "wallet-user",
+            mock.ANY,
+            lookup_version=existing_strategy.version,
+        )
 
     def test_save_profile_persists_backtesting_profile_type(self, tmp_path):
         sync_backend = profile_backends_module.SyncProfileBackend(
@@ -647,6 +651,7 @@ class TestSyncProfileBackendSaveProfile:
         )
         profile.bind_profile_storage(profile_storage)
         strategy_provider = mock.Mock()
+        strategy_provider.list_items.return_value = []
         strategy_provider.update_item = mock.Mock()
         with mock.patch.object(
             sync_backend,

@@ -17,7 +17,7 @@ import { ActiveOrderSwapStrategyType } from '../models/ActiveOrderSwapStrategyTy
 */
 export class ActiveOrderSwapStrategy {
     'type': ActiveOrderSwapStrategyType;
-    'trigger_price_configuration'?: any;
+    'trigger_price_configuration'?: string;
     'timeout'?: number;
 
     static readonly discriminator: string | undefined = undefined;
@@ -34,7 +34,7 @@ export class ActiveOrderSwapStrategy {
         {
             "name": "trigger_price_configuration",
             "baseName": "trigger_price_configuration",
-            "type": "any",
+            "type": "string",
             "format": ""
         },
         {

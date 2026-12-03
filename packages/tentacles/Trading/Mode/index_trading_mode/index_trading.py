@@ -149,6 +149,7 @@ class IndexTradingModeProducer(trading_modes.AbstractTradingModeProducer):
     REFERENCE_MARKET_RATIO = "reference_market_ratio"
     SYNCHRONIZATION_POLICY = "synchronization_policy"
     SELL_UNINDEXED_TRADED_COINS = "sell_unindexed_traded_coins"
+    USE_AVAILABLE_HOLDINGS_IN_HOLDINGS_RATIO = "use_available_holdings_in_holdings_ratio"
     INDEX_CONTENT = octobot_copy_constants.CONFIG_INDEX_CONTENT
     MIN_INDEXED_COINS = 1
 
@@ -399,6 +400,7 @@ class IndexTradingMode(trading_modes.AbstractTradingMode):
         self.requires_initializing_appropriate_coins_distribution = False
         self.indexed_coins_prices = {}
         self.is_processing_rebalance = False
+        self.use_available_holdings_in_holdings_ratio = self._default_use_available_holdings_in_holdings_ratio()
         self.rebalance_actions_planner: octobot_copy.rebalancing.planner.HistoricalConfigurationRebalanceActionsPlanner = None # type: ignore
         if exchange_manager:
             self.rebalance_actions_planner = octobot_copy.rebalancing.planner.HistoricalConfigurationRebalanceActionsPlanner(
@@ -417,6 +419,7 @@ class IndexTradingMode(trading_modes.AbstractTradingMode):
             synchronization_policy=self.synchronization_policy,
             allow_skip_asset=self.allow_skip_asset,
             can_include_assets_in_open_orders_in_holdings_ratio=True,
+            use_available_holdings_in_holdings_ratio=self.use_available_holdings_in_holdings_ratio,
             raise_all_order_errors=False,
             get_config=lambda: self.trading_config,
             get_previous_config=lambda: self.previous_trading_config,
@@ -457,6 +460,9 @@ class IndexTradingMode(trading_modes.AbstractTradingMode):
         if self.rebalance_actions_planner is not None:
             self.rebalance_actions_planner.targeted_coins = value
 
+    def _default_use_available_holdings_in_holdings_ratio(self) -> bool:
+        return True
+
     def _sync_rebalance_planner(self) -> None:
         if self.rebalance_actions_planner is None:
             return
@@ -469,6 +475,7 @@ class IndexTradingMode(trading_modes.AbstractTradingMode):
             sell_untargeted_traded_coins=self.sell_unindexed_traded_coins,
             allow_skip_asset=self.allow_skip_asset,
             can_include_assets_in_open_orders_in_holdings_ratio=True,
+            use_available_holdings_in_holdings_ratio=self.use_available_holdings_in_holdings_ratio,
         )
 
     def init_user_inputs(self, inputs: dict) -> None:
@@ -588,6 +595,12 @@ class IndexTradingMode(trading_modes.AbstractTradingMode):
             IndexTradingModeProducer.ALLOW_SKIP_ASSET, commons_enums.UserInputTypes.BOOLEAN,
             self.allow_skip_asset, inputs,
             title="Allow skipping assets that don't meet minimum order size requirements instead of aborting portfolio rebalancing.",
+        ))
+        self.use_available_holdings_in_holdings_ratio = bool(self.UI.user_input(
+            IndexTradingModeProducer.USE_AVAILABLE_HOLDINGS_IN_HOLDINGS_RATIO, commons_enums.UserInputTypes.BOOLEAN,
+            self._default_use_available_holdings_in_holdings_ratio(), inputs,
+            title="Use available holdings for index ratios when traded assets have locked balances (e.g. quote locked "
+                  "in open orders on other pairs). Ratios then match spendable funds.",
         ))
         self.sell_unindexed_traded_coins = trading_config.get(
             IndexTradingModeProducer.SELL_UNINDEXED_TRADED_COINS,

@@ -249,7 +249,7 @@
     "kind": "object",
     "properties": {
       "timeout": "number",
-      "trigger_price_configuration": "object",
+      "trigger_price_configuration": "string",
       "type": "ref:ActiveOrderSwapStrategyType"
     },
     "required": [
@@ -600,11 +600,13 @@
     "kind": "object",
     "properties": {
       "action_type": "ref:UserActionType",
-      "id": "string"
+      "id": "string",
+      "version": "string"
     },
     "required": [
       "action_type",
-      "id"
+      "id",
+      "version"
     ]
   },
   "DetailedAsset": {
@@ -773,12 +775,14 @@
     "properties": {
       "action_type": "ref:UserActionType",
       "configuration": "ref:Strategy",
-      "id": "string"
+      "id": "string",
+      "version": "string"
     },
     "required": [
       "action_type",
       "configuration",
-      "id"
+      "id",
+      "version"
     ]
   },
   "EvaluatorConfiguration": {
@@ -1098,7 +1102,6 @@
     },
     "required": [
       "created_at",
-      "exchange_id",
       "filled",
       "id",
       "price",

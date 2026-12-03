@@ -14,11 +14,15 @@
 #  You should have received a copy of the GNU Lesser General Public
 #  License along with this library.
 
+import datetime
 import json
 
 import mock
+import pytest
 
 import octobot.community.authentication as community_authentication
+import octobot_sync.sync.collection_backend.errors as collection_errors
+import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
 import octobot_sync.crypto as sync_crypto
 import octobot_sync.sync.collection_backend.base_local_collection_storage as base_storage_module
 import octobot_sync.sync.collection_providers.user_strategy_provider as strategy_provider_module
@@ -106,11 +110,110 @@ class TestStrategyProviderStateFormat:
 
 
 class TestStrategyProviderGetItemId:
-    def test_returns_strategy_id(self, tmp_path):
+    def test_returns_composite_strategy_key(self, tmp_path):
         provider = strategy_provider_module.StrategyProvider(base_folder=str(tmp_path))
         strategy = mock.Mock()
         strategy.id = "strat-42"
-        assert provider._get_item_id(strategy) == "strat-42"
+        strategy.version = "2.0.0"
+        assert provider._get_item_id(strategy) == "strat-42@2.0.0"
+
+
+def _minimal_strategy(
+    *,
+    strategy_id: str,
+    version: str,
+    name: str = "Test strategy",
+) -> protocol_models.Strategy:
+    configuration = protocol_models.GenericProcessConfiguration(
+        configuration_type=protocol_models.ActionConfigurationType.GENERIC_PROCESS,
+        profile_data={"profile_details": {"id": strategy_id}},
+    )
+    sample_timestamp = datetime.datetime(2026, 1, 15, tzinfo=datetime.UTC)
+    return protocol_models.Strategy(
+        id=strategy_id,
+        version=version,
+        name=name,
+        reference_market="USDT",
+        created_at=sample_timestamp,
+        updated_at=sample_timestamp,
+        configuration=protocol_models.StrategyConfiguration(configuration),
+    )
+
+
+class TestStrategyProviderCompositeCrud:
+    def test_create_two_versions_same_id(self, tmp_path):
+        provider = strategy_provider_module.StrategyProvider(base_folder=str(tmp_path))
+        first = _minimal_strategy(strategy_id="strat-1", version="1.0.0")
+        second = _minimal_strategy(strategy_id="strat-1", version="2.0.0", name="v2")
+        with _patch_wallet():
+            provider.create_item(_TEST_ADDRESS, first)
+            provider.create_item(_TEST_ADDRESS, second)
+            listed = provider.list_items(_TEST_ADDRESS)
+        assert len(listed) == 2
+        assert {strategy_keys.strategy_item_key_from_strategy(item) for item in listed} == {
+            "strat-1@1.0.0",
+            "strat-1@2.0.0",
+        }
+
+    def test_duplicate_exact_composite_key_raises(self, tmp_path):
+        provider = strategy_provider_module.StrategyProvider(base_folder=str(tmp_path))
+        strategy = _minimal_strategy(strategy_id="strat-1", version="1.0.0")
+        with _patch_wallet():
+            provider.create_item(_TEST_ADDRESS, strategy)
+            with pytest.raises(collection_errors.DuplicateItemError):
+                provider.create_item(_TEST_ADDRESS, strategy)
+
+    def test_get_and_delete_by_composite_key(self, tmp_path):
+        provider = strategy_provider_module.StrategyProvider(base_folder=str(tmp_path))
+        first = _minimal_strategy(strategy_id="strat-1", version="1.0.0")
+        second = _minimal_strategy(strategy_id="strat-1", version="2.0.0")
+        with _patch_wallet():
+            provider.create_item(_TEST_ADDRESS, first)
+            provider.create_item(_TEST_ADDRESS, second)
+            assert provider.get_item(_TEST_ADDRESS, "strat-1@1.0.0").version == "1.0.0"
+            provider.delete_item(_TEST_ADDRESS, "strat-1@1.0.0")
+            remaining = provider.list_items(_TEST_ADDRESS)
+        assert len(remaining) == 1
+        assert remaining[0].version == "2.0.0"
+
+    def test_update_same_version_and_rename_version(self, tmp_path):
+        provider = strategy_provider_module.StrategyProvider(base_folder=str(tmp_path))
+        original = _minimal_strategy(strategy_id="strat-1", version="1.0.0", name="original")
+        with _patch_wallet():
+            provider.create_item(_TEST_ADDRESS, original)
+            renamed = _minimal_strategy(strategy_id="strat-1", version="2.0.0", name="renamed")
+            provider.update_item(_TEST_ADDRESS, renamed, lookup_version="1.0.0")
+            listed = provider.list_items(_TEST_ADDRESS)
+            assert len(listed) == 1
+            assert listed[0].version == "2.0.0"
+            assert listed[0].name == "renamed"
+            in_place = _minimal_strategy(strategy_id="strat-1", version="2.0.0", name="mutated")
+            provider.update_item(_TEST_ADDRESS, in_place)
+            fetched = provider.get_item(_TEST_ADDRESS, "strat-1@2.0.0")
+        assert fetched.name == "mutated"
+
+    def test_rename_onto_existing_key_raises_duplicate(self, tmp_path):
+        provider = strategy_provider_module.StrategyProvider(base_folder=str(tmp_path))
+        first = _minimal_strategy(strategy_id="strat-1", version="1.0.0")
+        second = _minimal_strategy(strategy_id="strat-1", version="2.0.0")
+        with _patch_wallet():
+            provider.create_item(_TEST_ADDRESS, first)
+            provider.create_item(_TEST_ADDRESS, second)
+            rename_collision = _minimal_strategy(strategy_id="strat-1", version="2.0.0", name="collision")
+            with pytest.raises(collection_errors.DuplicateItemError):
+                provider.update_item(_TEST_ADDRESS, rename_collision, lookup_version="1.0.0")
+
+    def test_get_strategy_by_reference_hits_and_errors(self, tmp_path):
+        provider = strategy_provider_module.StrategyProvider(base_folder=str(tmp_path))
+        strategy = _minimal_strategy(strategy_id="strat-1", version="1.0.0")
+        with _patch_wallet():
+            provider.create_item(_TEST_ADDRESS, strategy)
+            fetched = provider.get_strategy_by_reference(_TEST_ADDRESS, "strat-1", "1.0.0")
+            assert fetched.version == "1.0.0"
+            with pytest.raises(collection_errors.ItemVersionNotFoundError):
+                provider.get_strategy_by_reference(_TEST_ADDRESS, "strat-1", "9.9.9")
+            with pytest.raises(collection_errors.ItemNotFoundError):
+                provider.get_strategy_by_reference(_TEST_ADDRESS, "missing", "1.0.0")
 
 
 class TestStrategyProviderListItems:

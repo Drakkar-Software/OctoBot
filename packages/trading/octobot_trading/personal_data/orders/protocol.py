@@ -32,7 +32,7 @@ def to_protocol_order(
         price=float(order_details[enums.ExchangeConstantsOrderColumns.PRICE.value]),
         quantity=float(order_details[enums.ExchangeConstantsOrderColumns.AMOUNT.value]),
         filled=float(order_details[enums.ExchangeConstantsOrderColumns.FILLED.value]),
-        exchange_id=order_details[enums.ExchangeConstantsOrderColumns.EXCHANGE_ID.value],
+        exchange_id=order_details.get(enums.ExchangeConstantsOrderColumns.EXCHANGE_ID.value),
         side=order_details[enums.ExchangeConstantsOrderColumns.SIDE.value],
         type=order_details[enums.ExchangeConstantsOrderColumns.TYPE.value],
         trigger_above=order_details.get(enums.ExchangeConstantsOrderColumns.TRIGGER_ABOVE.value),
@@ -51,7 +51,9 @@ def to_protocol_order(
         if active_order_swap_strategy := order_group.get(enums.StoredOrdersAttr.ORDER_SWAP_STRATEGY.value):
             protocol_order.order_group.active_order_swap_strategy = protocol_models.ActiveOrderSwapStrategy(
                 type=active_order_swap_strategy[enums.StoredOrdersAttr.STRATEGY_TYPE.value],
-                trigger_price_configuration=active_order_swap_strategy[enums.StoredOrdersAttr.STRATEGY_TRIGGER_CONFIG.value],
+                trigger_price_configuration=active_order_swap_strategy.get(
+                    enums.StoredOrdersAttr.STRATEGY_TRIGGER_CONFIG.value
+                ),
                 timeout=active_order_swap_strategy[enums.StoredOrdersAttr.STRATEGY_TIMEOUT.value],
             )
     if trailing_profile := storage_or_base_order.get(enums.StoredOrdersAttr.TRAILING_PROFILE.value):
