@@ -1,7 +1,5 @@
 {
-  "comment": "Public throwaway test key only — never use for anything real. Schema 2 (signed sequence). Regenerate only if the manifest format changes, and copy the result to the OctoBot repo fixture (node_api_interface/tests/mobile_ui/fixtures/mobile2_golden_bucket.json).",
-  "seedHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-  "publicKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "comment": "Schema 2 unsigned manifest fixture. Regenerate only if the manifest format changes.",
   "files": {
     "index.html": "PGh0bWw+aGk8L2h0bWw+",
     "_expo/static/js/web/entry-abc.js": "Y29uc29sZS5sb2coMSk=",
@@ -33,7 +31,6 @@
         "sha256": "beb6d42e2e372ff35ff73af2a4bd53d0e440f07180b89ea67136a92c8f80a8ba",
         "size": 15
       }
-    ],
-    "signature": "H9N5IXWcoQz/p1s8bQHWlIUh4Wfw7jeUkyAsWpHbiVK9vUlk/bNa5PTtFZOxAv2s0ZtS39O5Z1jrOQaeIVqwCg=="
+    ]
   }
 }

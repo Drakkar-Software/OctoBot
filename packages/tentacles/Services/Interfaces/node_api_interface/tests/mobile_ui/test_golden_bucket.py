@@ -72,10 +72,9 @@ def test_golden_fixture_self_consistent() -> None:
         assert len(content) == entry["size"]
 
 
-def test_golden_manifest_validates_and_verifies() -> None:
+def test_golden_manifest_validates() -> None:
     golden = _golden_fixture()
-    parsed = mobile_ui.parse_and_validate(golden["manifest"])
-    mobile_ui.verify_signature(parsed, golden["publicKey"])
+    mobile_ui.parse_and_validate(golden["manifest"])
 
 
 def test_golden_manifest_schema2() -> None:
@@ -85,50 +84,14 @@ def test_golden_manifest_schema2() -> None:
     assert isinstance(manifest["sequence"], int) and not isinstance(manifest["sequence"], bool)
 
 
-def test_golden_verify_signature_any() -> None:
-    golden = _golden_fixture()
-    parsed = mobile_ui.parse_and_validate(golden["manifest"])
-    wrong = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
-    mobile_ui.verify_signature_any(parsed, [wrong, golden["publicKey"]])
-
-
 @pytest.mark.parametrize(
-    ("mutator", "expected_code", "use_verify"),
+    ("mutator", "expected_code"),
     [
-        (
-            lambda manifest: manifest["files"][0].__setitem__(
-                "sha256", "0" * 64
-            ),
-            "signature_invalid",
-            True,
-        ),
-        (
-            lambda manifest: manifest.__setitem__("version", "deadbeefdeadbeef"),
-            "signature_invalid",
-            True,
-        ),
-        (
-            lambda manifest: manifest.__setitem__("sequence", manifest["sequence"] + 1),
-            "signature_invalid",
-            True,
-        ),
-        (
-            # pop index.html would fail parse with manifest_invalid; drop a non-index entry.
-            lambda manifest: manifest["files"].pop(0),
-            "signature_invalid",
-            True,
-        ),
-        (
-            lambda _manifest: None,
-            "signature_invalid",
-            "wrong_key",
-        ),
         (
             lambda manifest: manifest["files"].append(
                 {"path": "../escape", "sha256": "0" * 64, "size": 0}
             ),
             "manifest_invalid",
-            False,
         ),
         (
             lambda manifest: manifest["files"].append(
@@ -139,45 +102,19 @@ def test_golden_verify_signature_any() -> None:
                 }
             ),
             "manifest_invalid",
-            False,
+        ),
+        (
+            lambda manifest: manifest.__setitem__("schema", 1),
+            "manifest_invalid",
         ),
     ],
-    ids=[
-        "sha256",
-        "version",
-        "sequence",
-        "drop_file",
-        "wrong_public_key",
-        "path_dotdot",
-        "path_backslash",
-    ],
+    ids=["path_dotdot", "path_backslash", "bad_schema"],
 )
-def test_golden_manifest_tamper(
-    mutator,
-    expected_code: str,
-    use_verify,
-) -> None:
+def test_golden_manifest_tamper(mutator, expected_code: str) -> None:
     golden = _golden_fixture()
     manifest = copy.deepcopy(golden["manifest"])
     mutator(manifest)
-    if use_verify is True:
-        parsed = mobile_ui.parse_and_validate(manifest)
-        _assert_manifest_error(
-            lambda: mobile_ui.verify_signature(parsed, golden["publicKey"]),
-            expected_code,
-        )
-    elif use_verify == "wrong_key":
-        parsed = mobile_ui.parse_and_validate(manifest)
-        _private_key, other_public_key = test_server.generate_keypair()
-        _assert_manifest_error(
-            lambda: mobile_ui.verify_signature(parsed, other_public_key),
-            expected_code,
-        )
-    else:
-        _assert_manifest_error(
-            lambda: mobile_ui.parse_and_validate(manifest),
-            expected_code,
-        )
+    _assert_manifest_error(lambda: mobile_ui.parse_and_validate(manifest), expected_code)
 
 
 @pytest.mark.asyncio
@@ -190,7 +127,7 @@ async def test_golden_bucket_install_and_serve(tmp_path) -> None:
 
     async with TestServer(test_server.build_directory_application(bucket_dir)) as server:
         base_url = str(server.make_url("")).rstrip("/")
-        store = mobile_ui.MobileUiStore(ui_dir, base_url, golden["publicKey"])
+        store = mobile_ui.MobileUiStore(ui_dir, base_url)
         await store.install()
 
     status = store.get_status()
@@ -233,21 +170,12 @@ async def test_golden_bucket_install_and_serve(tmp_path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("prepare_bucket", "store_public_key", "expected_code"),
-    [
-        ("flip_js_byte", None, "integrity_check_failed"),
-        ("wrong_store_key", "other", "signature_invalid"),
-        ("edit_manifest_sha256", None, "signature_invalid"),
-    ],
-    ids=["flip_byte", "wrong_key", "edited_manifest"],
+    "prepare_bucket",
+    ["flip_js_byte", "edit_manifest_sha256"],
+    ids=["flip_byte", "edited_manifest"],
 )
 @pytest.mark.asyncio
-async def test_golden_install_tamper_rejected(
-    tmp_path,
-    prepare_bucket,
-    store_public_key,
-    expected_code,
-) -> None:
+async def test_golden_install_tamper_rejected(tmp_path, prepare_bucket) -> None:
     bucket_dir = tmp_path / "bucket"
     ui_dir = tmp_path / "ui"
     golden = test_server.materialize_golden_bucket(bucket_dir)
@@ -265,19 +193,15 @@ async def test_golden_install_tamper_rejected(
         on_disk["files"][0]["sha256"] = "0" * 64
         manifest_path.write_text(json.dumps(on_disk), encoding="utf-8")
 
-    public_key = golden["publicKey"]
-    if store_public_key == "other":
-        _private_key, public_key = test_server.generate_keypair()
-
     async with TestServer(test_server.build_directory_application(bucket_dir)) as server:
         base_url = str(server.make_url("")).rstrip("/")
-        store = mobile_ui.MobileUiStore(ui_dir, base_url, public_key)
+        store = mobile_ui.MobileUiStore(ui_dir, base_url)
         with pytest.raises(mobile_ui.MobileUiError) as exc_info:
             await store.install()
-        assert exc_info.value.code.value == expected_code
+        assert exc_info.value.code.value == "integrity_check_failed"
 
     _assert_no_install(ui_dir)
-    _assert_install_error_status(store, expected_code)
+    _assert_install_error_status(store, "integrity_check_failed")
 
 
 @pytest.mark.asyncio
@@ -290,10 +214,9 @@ async def test_golden_bucket_update_flow(tmp_path) -> None:
 
     async with TestServer(test_server.build_directory_application(bucket_dir)) as server:
         base_url = str(server.make_url("")).rstrip("/")
-        store = mobile_ui.MobileUiStore(ui_dir, base_url, golden["publicKey"])
+        store = mobile_ui.MobileUiStore(ui_dir, base_url)
         await store.install()
 
-    private_key2, public_key2 = test_server.generate_keypair()
     version2 = "bbbbbbbbbbbbbbbb"
     updated_files = dict(file_bytes)
     updated_files["index.html"] = b"<html>updated</html>"
@@ -301,16 +224,16 @@ async def test_golden_bucket_update_flow(tmp_path) -> None:
         test_server.file_entry(path, content)
         for path, content in updated_files.items()
     ]
-    manifest2 = test_server.sign_manifest(
-        private_key2, version2, manifest_files, sequence=golden["manifest"]["sequence"] + 100
+    manifest2 = test_server.build_manifest(
+        version2,
+        manifest_files,
+        sequence=golden["manifest"]["sequence"] + 100,
     )
     test_server.materialize_bucket(bucket_dir, manifest2, updated_files)
 
     async with TestServer(test_server.build_directory_application(bucket_dir)) as server:
         base_url = str(server.make_url("")).rstrip("/")
         store.update_base_url = base_url
-        store.public_key = public_key2
-        store.public_keys = mobile_ui.parse_public_keys(public_key2)
         await store.install()
 
     status = store.get_status()
@@ -361,7 +284,6 @@ async def test_live_mobile2_publisher_bucket(tmp_path) -> None:
     dist_dir = run_root / "dist"
     bucket_dir = run_root / "bucket"
     ui_dir = run_root / "ui"
-    key_file = run_root / "publish.key"
     dist_dir.mkdir(parents=True)
     (dist_dir / "index.html").write_text("<html>/mobile/</html>", encoding="utf-8")
     expo_dir = dist_dir / "_expo" / "static" / "js" / "web"
@@ -370,8 +292,8 @@ async def test_live_mobile2_publisher_bucket(tmp_path) -> None:
     (dist_dir / "assets").mkdir()
     (dist_dir / "assets" / "a b.txt").write_text("live", encoding="utf-8")
 
-    def run_publish() -> str:
-        completed = subprocess.run(
+    def run_publish() -> None:
+        subprocess.run(
             [
                 "node",
                 "scripts/mobile-ui/cli.mjs",
@@ -380,26 +302,18 @@ async def test_live_mobile2_publisher_bucket(tmp_path) -> None:
                 str(dist_dir.resolve()),
                 "--out",
                 str(bucket_dir.resolve()),
-                "--key-file",
-                str(key_file.resolve()),
             ],
             check=True,
             capture_output=True,
             text=True,
             cwd=repo,
         )
-        public_key = None
-        for line in completed.stdout.splitlines():
-            if line.startswith("OCTOBOT_MOBILE_UI_PUBLIC_KEY="):
-                public_key = line.split("=", 1)[1].strip()
-        assert public_key
-        return public_key
 
-    public_key = run_publish()
+    run_publish()
 
     async with TestServer(test_server.build_directory_application(bucket_dir)) as server:
         base_url = str(server.make_url("")).rstrip("/")
-        store = mobile_ui.MobileUiStore(ui_dir, base_url, public_key)
+        store = mobile_ui.MobileUiStore(ui_dir, base_url)
         await store.install()
 
     assert store.get_status()["state"] == "ready"

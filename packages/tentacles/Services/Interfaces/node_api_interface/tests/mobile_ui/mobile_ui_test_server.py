@@ -23,21 +23,11 @@ import os
 import pathlib
 
 import aiohttp.web as web
-import cryptography.hazmat.primitives.asymmetric.ed25519 as ed25519
 
-import tentacles.Services.Interfaces.node_api_interface.mobile_ui as mobile_ui
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
 
 DEFAULT_TEST_SEQUENCE = 1_700_000_000
 _next_test_sequence = DEFAULT_TEST_SEQUENCE
-
-
-def generate_keypair() -> tuple[ed25519.Ed25519PrivateKey, str]:
-    private_key = ed25519.Ed25519PrivateKey.generate()
-    public_key_b64 = base64.b64encode(
-        private_key.public_key().public_bytes_raw()
-    ).decode("ascii")
-    return private_key, public_key_b64
 
 
 def file_entry(path: str, content: bytes) -> dict:
@@ -48,30 +38,22 @@ def file_entry(path: str, content: bytes) -> dict:
     }
 
 
-def sign_manifest(
-    private_key: ed25519.Ed25519PrivateKey,
+def build_manifest(
     version: str,
     files: list[dict],
     *,
     sequence: int | None = None,
-    signature_override: str | None = None,
 ) -> dict:
     global _next_test_sequence
     if sequence is None:
         sequence = _next_test_sequence
         _next_test_sequence += 1
-    manifest = {
+    return {
         "schema": constants.MANIFEST_SCHEMA,
         "sequence": sequence,
         "version": version,
         "files": files,
-        "signature": signature_override or "",
     }
-    if signature_override is None:
-        manifest["signature"] = base64.b64encode(
-            private_key.sign(mobile_ui.signed_payload(manifest))  # type: ignore[arg-type]
-        ).decode("ascii")
-    return manifest
 
 
 class MobileUiTestServerState:
@@ -118,6 +100,7 @@ def build_application(state: MobileUiTestServerState) -> web.Application:
     app.router.add_get(f"/{constants.MANIFEST_FILE_NAME}", manifest_handler)
     app.router.add_get("/{version}/{path:.+}", file_handler)
     return app
+
 
 _GOLDEN_FIXTURE_DIR = os.path.dirname(os.path.abspath(__file__))
 GOLDEN_BUCKET_FIXTURE_PATH = os.path.join(
@@ -180,4 +163,3 @@ def build_directory_application(root: pathlib.Path) -> web.Application:
     app.router.add_get(f"/{constants.MANIFEST_FILE_NAME}", manifest_handler)
     app.router.add_get("/{version}/{path:.+}", file_handler)
     return app
-

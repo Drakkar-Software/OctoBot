@@ -31,14 +31,13 @@ from .mobile_ui import mobile_ui_test_server as test_server
 
 @pytest.fixture()
 def configured_store(tmp_path):
-    private_key, public_key_b64 = test_server.generate_keypair()
-    store = mobile_ui.MobileUiStore(tmp_path, "http://placeholder", public_key_b64)
-    return private_key, store
+    store = mobile_ui.MobileUiStore(tmp_path, "http://127.0.0.1:1")
+    return store
 
 
 @pytest.fixture()
 def mobile_ui_unit_app(unit_app, configured_store):
-    _private_key, store = configured_store
+    store = configured_store
     unit_app.state.mobile_ui_store = store
     mobile_ui.add_mobile_ui_routes(unit_app)
     return unit_app
@@ -73,7 +72,7 @@ class TestMobileUiRoutesAuth:
 
 class TestMobileUiRoutesInstall:
     def test_admin_install_eventually_ready(self, admin_client, configured_store):
-        private_key, store = configured_store
+        store = configured_store
         version = "abcd1234abcd1234"
         index = b"<html></html>"
         js = b"js"
@@ -84,7 +83,7 @@ class TestMobileUiRoutesInstall:
             test_server.file_entry("assets/logo.png", logo),
         ]
         state = test_server.MobileUiTestServerState()
-        state.manifest = test_server.sign_manifest(private_key, version, files)
+        state.manifest = test_server.build_manifest(version, files)
         state.file_contents = {
             (version, "index.html"): index,
             (version, "_expo/static/js/web/entry-abc.js"): js,
@@ -113,7 +112,7 @@ class TestMobileUiRoutesInstall:
 
 class TestMobileUiRoutesCheck:
     def test_admin_check_newer_manifest(self, admin_client, configured_store):
-        private_key, store = configured_store
+        store = configured_store
         version1 = "abcd1234abcd1234"
         version2 = "beefbeefbeefbeef"
         index = b"<html></html>"
@@ -138,8 +137,7 @@ class TestMobileUiRoutesCheck:
             async with TestServer(test_server.build_application(state)) as server:
                 store.update_base_url = str(server.make_url("")).rstrip("/")
                 admin_client.app.state.mobile_ui_store = store
-                state.manifest = test_server.sign_manifest(
-                    private_key, version1, files, sequence=100
+                state.manifest = test_server.build_manifest(version1, files, sequence=100
                 )
                 install_resp = admin_client.post("/api/v1/mobile-ui/install")
                 assert install_resp.status_code == 202, install_resp.text
@@ -150,8 +148,7 @@ class TestMobileUiRoutesCheck:
                     await asyncio.sleep(0.05)
                 else:
                     raise AssertionError("install did not reach ready state")
-                state.manifest = test_server.sign_manifest(
-                    private_key, version2, files, sequence=200
+                state.manifest = test_server.build_manifest(version2, files, sequence=200
                 )
                 state.reset_requests()
                 response = await asyncio.to_thread(
@@ -167,13 +164,13 @@ class TestMobileUiRoutesCheck:
         asyncio.run(_run())
 
     def test_admin_check_unconfigured(self, admin_client, unit_app, tmp_path):
-        unit_app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "", "")
+        unit_app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "")
         response = admin_client.post("/api/v1/mobile-ui/check")
         assert response.status_code == 200
         assert response.json()["state"] == "not_configured"
 
     def test_admin_check_rollback(self, admin_client, configured_store):
-        private_key, store = configured_store
+        store = configured_store
         version1 = "cccccccccccccccc"
         version2 = "dddddddddddddddd"
         index = b"<html></html>"
@@ -198,8 +195,7 @@ class TestMobileUiRoutesCheck:
             async with TestServer(test_server.build_application(state)) as server:
                 store.update_base_url = str(server.make_url("")).rstrip("/")
                 admin_client.app.state.mobile_ui_store = store
-                state.manifest = test_server.sign_manifest(
-                    private_key, version1, files, sequence=300
+                state.manifest = test_server.build_manifest(version1, files, sequence=300
                 )
                 install_resp = admin_client.post("/api/v1/mobile-ui/install")
                 assert install_resp.status_code == 202, install_resp.text
@@ -210,8 +206,7 @@ class TestMobileUiRoutesCheck:
                     await asyncio.sleep(0.05)
                 else:
                     raise AssertionError("install did not reach ready state")
-                state.manifest = test_server.sign_manifest(
-                    private_key, version2, files, sequence=50
+                state.manifest = test_server.build_manifest(version2, files, sequence=50
                 )
                 response = await asyncio.to_thread(
                     admin_client.post, "/api/v1/mobile-ui/check"
@@ -224,13 +219,13 @@ class TestMobileUiRoutesCheck:
 
 class TestMobileUiUnconfigured:
     def test_unconfigured_status(self, admin_client, unit_app, tmp_path):
-        unit_app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "", "")
+        unit_app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "")
         response = admin_client.get("/api/v1/mobile-ui/status")
         assert response.status_code == 200
         assert response.json()["state"] == "not_configured"
 
     def test_unconfigured_install_returns_not_configured(self, admin_client, unit_app, tmp_path):
-        unit_app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "", "")
+        unit_app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "")
         response = admin_client.post("/api/v1/mobile-ui/install")
         assert response.status_code == 202
         assert response.json()["state"] == "not_configured"
@@ -259,8 +254,7 @@ class TestMobileUiFirstRunRoutes:
     def test_first_run_status_without_auth_unconfigured_node(
         self, client, configured_store, unconfigured_auth
     ):
-        _private_key, store = configured_store
-        client.app.state.mobile_ui_store = store
+        client.app.state.mobile_ui_store = configured_store
         response = client.get("/api/v1/mobile-ui/first-run/status")
         assert response.status_code == 200, response.text
         assert response.json()["state"] == "not_installed"
@@ -268,30 +262,28 @@ class TestMobileUiFirstRunRoutes:
     def test_first_run_install_without_auth_unconfigured_node(
         self, client, unconfigured_auth, configured_store
     ):
-        _private_key, store = configured_store
-        client.app.state.mobile_ui_store = store
+        client.app.state.mobile_ui_store = configured_store
         response = client.post("/api/v1/mobile-ui/first-run/install")
         assert response.status_code == 202, response.text
 
     def test_first_run_endpoints_reject_configured_node(
         self, client, mock_auth, configured_store
     ):
-        _private_key, store = configured_store
-        client.app.state.mobile_ui_store = store
-        assert store._install_task is None
+        client.app.state.mobile_ui_store = configured_store
+        assert configured_store._install_task is None
         status_resp = client.get("/api/v1/mobile-ui/first-run/status")
         assert status_resp.status_code == 409, status_resp.text
         assert status_resp.json()["detail"] == node_setup_gate.NODE_ALREADY_CONFIGURED_DETAIL
         install_resp = client.post("/api/v1/mobile-ui/first-run/install")
         assert install_resp.status_code == 409, install_resp.text
         assert install_resp.json()["detail"] == node_setup_gate.NODE_ALREADY_CONFIGURED_DETAIL
-        assert store._install_task is None
-        assert store.get_status()["state"] == "not_installed"
+        assert configured_store._install_task is None
+        assert configured_store.get_status()["state"] == "not_installed"
 
     def test_first_run_install_trust_missing_returns_not_configured(
         self, client, unconfigured_auth, tmp_path
     ):
-        store = mobile_ui.MobileUiStore(tmp_path, "", "")
+        store = mobile_ui.MobileUiStore(tmp_path, "")
         client.app.state.mobile_ui_store = store
         response = client.post("/api/v1/mobile-ui/first-run/install")
         assert response.status_code == 202, response.text
@@ -304,7 +296,7 @@ class TestMobileUiFirstRunRoutes:
     def test_first_run_concurrent_install_single_task(
         self, client, unconfigured_auth, configured_store
     ):
-        private_key, store = configured_store
+        store = configured_store
         version = "abcd1234abcd1234"
         index = b"<html></html>"
         js = b"js"
@@ -315,7 +307,7 @@ class TestMobileUiFirstRunRoutes:
             test_server.file_entry("assets/logo.png", logo),
         ]
         state = test_server.MobileUiTestServerState()
-        state.manifest = test_server.sign_manifest(private_key, version, files)
+        state.manifest = test_server.build_manifest(version, files)
         state.file_contents = {
             (version, "index.html"): index,
             (version, "_expo/static/js/web/entry-abc.js"): js,
@@ -338,7 +330,7 @@ class TestMobileUiFirstRunRoutes:
     def test_first_run_mid_download_wallet_registered(
         self, unit_app, admin_client, configured_store, mock_auth
     ):
-        private_key, store = configured_store
+        store = configured_store
         wallets_before = list(mock_auth.list_wallets.return_value)
         mobile_ui.add_mobile_ui_routes(unit_app)
         version = "abcd1234abcd1234"
@@ -357,7 +349,7 @@ class TestMobileUiFirstRunRoutes:
             (version, "_expo/static/js/web/entry-abc.js"): js,
             (version, "assets/logo.png"): logo,
         }
-        state.manifest = test_server.sign_manifest(private_key, version, files)
+        state.manifest = test_server.build_manifest(version, files)
 
         async def _run():
             async with TestServer(test_server.build_application(state)) as server:

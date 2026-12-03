@@ -61,7 +61,6 @@ describe("mobileUiErrorMessage", () => {
     "not_configured",
     "manifest_fetch_failed",
     "manifest_invalid",
-    "signature_invalid",
     "download_failed",
     "integrity_check_failed",
     "install_failed",
@@ -92,7 +91,6 @@ describe("mobileUiErrorMessage", () => {
     const expected =
       "The download could not be verified, so it was not installed. Try again later."
     expect(mobileUiErrorMessage("manifest_invalid")).toBe(expected)
-    expect(mobileUiErrorMessage("signature_invalid")).toBe(expected)
     expect(mobileUiErrorMessage("integrity_check_failed")).toBe(expected)
   })
 

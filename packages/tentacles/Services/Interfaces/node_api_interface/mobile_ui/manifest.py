@@ -14,13 +14,8 @@
 #  You should have received a copy of the GNU General Public
 #  License along with OctoBot. If not, see <https://www.gnu.org/licenses/>.
 
-import base64
-import json
 import re
 import typing
-
-import cryptography.exceptions as crypto_exceptions
-import cryptography.hazmat.primitives.asymmetric.ed25519 as ed25519
 
 try:
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
@@ -41,7 +36,6 @@ class Manifest(typing.TypedDict):
     sequence: int
     version: str
     files: list[ManifestFile]
-    signature: str
 
 
 _VERSION_RE = re.compile(constants.VERSION_PATTERN)
@@ -65,69 +59,6 @@ def validate_relative_path(path: str) -> None:
             raise errors.ManifestInvalidError("invalid path segment in file path")
 
 
-def signed_payload(manifest: Manifest) -> bytes:
-    """Return UTF-8 bytes signed by the publisher.
-
-    Canonical JSON: sort_keys=True, separators=(",", ":"), only schema, sequence,
-    version, files (each file object has exactly path, sha256, size with int sizes).
-    """
-    payload_object = {
-        "schema": manifest["schema"],
-        "sequence": manifest["sequence"],
-        "version": manifest["version"],
-        "files": manifest["files"],
-    }
-    return json.dumps(
-        payload_object,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-
-
-def verify_signature(manifest: Manifest, public_key_b64: str) -> None:
-    try:
-        public_key_bytes = base64.b64decode(public_key_b64, validate=True)
-    except Exception as exc:
-        raise errors.SignatureError("invalid public key encoding") from exc
-    if len(public_key_bytes) != 32:
-        raise errors.SignatureError("public key must be 32 raw Ed25519 bytes")
-    try:
-        signature_bytes = base64.b64decode(manifest["signature"], validate=True)
-    except Exception as exc:
-        raise errors.SignatureError("invalid signature encoding") from exc
-    public_key = ed25519.Ed25519PublicKey.from_public_bytes(public_key_bytes)
-    try:
-        public_key.verify(signature_bytes, signed_payload(manifest))
-    except crypto_exceptions.InvalidSignature as exc:
-        raise errors.SignatureError("manifest signature verification failed") from exc
-
-
-def parse_public_keys(raw: str) -> list[str]:
-    if not raw:
-        return []
-    return [
-        part.strip()
-        for part in raw.split(constants.PUBLIC_KEY_SEPARATOR)
-        if part.strip()
-    ]
-
-
-def verify_signature_any(manifest: Manifest, public_keys_b64: list[str]) -> None:
-    if not public_keys_b64:
-        raise errors.SignatureError("no public key configured")
-    last_failure: errors.SignatureError | None = None
-    for public_key_b64 in public_keys_b64:
-        try:
-            verify_signature(manifest, public_key_b64)
-            return
-        except errors.SignatureError as exc:
-            last_failure = exc
-            continue
-    if last_failure is not None:
-        raise errors.SignatureError("manifest signature verification failed") from last_failure
-    raise errors.SignatureError("manifest signature verification failed")
-
-
 def parse_and_validate(raw: dict) -> Manifest:
     if not isinstance(raw, dict):
         raise errors.ManifestInvalidError("manifest must be a JSON object")
@@ -146,9 +77,6 @@ def parse_and_validate(raw: dict) -> Manifest:
         raise errors.ManifestInvalidError("manifest files must be a list")
     if len(files_raw) > constants.MAX_FILES:
         raise errors.ManifestInvalidError("too many files in manifest")
-    signature = raw.get("signature")
-    if not isinstance(signature, str) or not signature:
-        raise errors.ManifestInvalidError("manifest signature is required")
 
     files: list[ManifestFile] = []
     seen_paths_lower: set[str] = set()
@@ -189,6 +117,5 @@ def parse_and_validate(raw: dict) -> Manifest:
         "sequence": sequence,
         "version": version,
         "files": files,
-        "signature": signature,
     }
     return manifest

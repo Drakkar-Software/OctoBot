@@ -78,7 +78,6 @@ export function mobileUiErrorMessage(
     case "manifest_fetch_failed":
       return "Could not reach the update server. Check your internet connection and try again."
     case "manifest_invalid":
-    case "signature_invalid":
     case "integrity_check_failed":
       return "The download could not be verified, so it was not installed. Try again later."
     case "download_failed":

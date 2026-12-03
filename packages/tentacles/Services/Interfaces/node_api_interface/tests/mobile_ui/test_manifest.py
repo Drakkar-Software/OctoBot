@@ -14,10 +14,6 @@
 #  You should have received a copy of the GNU General Public
 #  License along with OctoBot. If not, see <https://www.gnu.org/licenses/>.
 
-import base64
-import json
-
-import cryptography.hazmat.primitives.asymmetric.ed25519 as ed25519
 import pytest
 
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui as mobile_ui
@@ -27,29 +23,6 @@ import tentacles.Services.Interfaces.node_api_interface.mobile_ui.errors as erro
 from . import mobile_ui_test_server as test_server
 
 DEFAULT_SEQUENCE = test_server.DEFAULT_TEST_SEQUENCE
-
-
-def _sign_manifest(raw: dict, private_key: ed25519.Ed25519PrivateKey) -> dict:
-    manifest_body = {
-        "schema": raw["schema"],
-        "sequence": raw["sequence"],
-        "version": raw["version"],
-        "files": raw["files"],
-    }
-    signed = dict(raw)
-    signed["signature"] = base64.b64encode(
-        private_key.sign(mobile_ui.signed_payload(manifest_body))  # type: ignore[arg-type]
-    ).decode("ascii")
-    return signed
-
-
-@pytest.fixture()
-def keypair():
-    private_key = ed25519.Ed25519PrivateKey.generate()
-    public_key_b64 = base64.b64encode(
-        private_key.public_key().public_bytes_raw()
-    ).decode("ascii")
-    return private_key, public_key_b64
 
 
 def _valid_files():
@@ -64,7 +37,6 @@ def _base_raw(version: str = "abcd1234", sequence: int = DEFAULT_SEQUENCE) -> di
         "sequence": sequence,
         "version": version,
         "files": _valid_files(),
-        "signature": "placeholder",
     }
 
 
@@ -90,34 +62,37 @@ class TestValidateRelativePath:
 
 
 class TestParseAndValidate:
-    def test_valid_manifest(self, keypair):
-        private_key, public_key_b64 = keypair
+    def test_valid_manifest(self):
         version = "abcd1234"
         raw = _base_raw(version)
-        raw = _sign_manifest(raw, private_key)
         manifest = mobile_ui.parse_and_validate(raw)
-        mobile_ui.verify_signature(manifest, public_key_b64)
         assert manifest["version"] == version
         assert manifest["sequence"] == DEFAULT_SEQUENCE
 
-    def test_wrong_schema(self, keypair):
+    def test_ignores_extra_signature_field(self):
+        raw = _base_raw()
+        raw["signature"] = "legacy-base64-signature"
+        manifest = mobile_ui.parse_and_validate(raw)
+        assert "signature" not in manifest
+
+    def test_wrong_schema(self):
         raw = _base_raw()
         raw["schema"] = 1
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
-    def test_bad_version(self, keypair):
+    def test_bad_version(self):
         raw = _base_raw("NOT_HEX")
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
-    def test_missing_index_html(self, keypair):
+    def test_missing_index_html(self):
         raw = _base_raw()
         raw["files"] = [{"path": "other.html", "sha256": "a" * 64, "size": 1}]
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
-    def test_duplicate_paths(self, keypair):
+    def test_duplicate_paths(self):
         raw = _base_raw()
         raw["files"] = [
             {"path": "index.html", "sha256": "a" * 64, "size": 1},
@@ -126,13 +101,13 @@ class TestParseAndValidate:
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
-    def test_bad_sha256(self, keypair):
+    def test_bad_sha256(self):
         raw = _base_raw()
         raw["files"] = [{"path": "index.html", "sha256": "ZZ" * 32, "size": 1}]
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
-    def test_over_max_files(self, keypair):
+    def test_over_max_files(self):
         files = [
             {"path": f"file{i}.txt", "sha256": "a" * 64, "size": 0}
             for i in range(constants.MAX_FILES)
@@ -143,7 +118,7 @@ class TestParseAndValidate:
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
-    def test_over_total_bytes(self, keypair):
+    def test_over_total_bytes(self):
         raw = _base_raw()
         raw["files"] = [
             {
@@ -179,104 +154,36 @@ class TestParseAndValidate:
         assert exc_info.value.code == "manifest_invalid"
 
 
-class TestVerifySignature:
-    def test_tampered_payload_rejected(self, keypair):
-        private_key, public_key_b64 = keypair
-        raw = _base_raw()
-        signed = _sign_manifest(raw, private_key)
-        manifest = mobile_ui.parse_and_validate(signed)
-        manifest["version"] = "deadbeef"
-        with pytest.raises(errors.SignatureError):
-            mobile_ui.verify_signature(manifest, public_key_b64)
+class TestIsAllowedUpdateBaseUrl:
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://new.mobile.octobot.cloud/embed",
+            "https://example.com",
+        ],
+    )
+    def test_https_allowed(self, url):
+        assert mobile_ui.is_allowed_update_base_url(url) is True
 
-    def test_tampered_sequence_rejected(self, keypair):
-        private_key, public_key_b64 = keypair
-        raw = _base_raw()
-        signed = _sign_manifest(raw, private_key)
-        manifest = mobile_ui.parse_and_validate(signed)
-        manifest["sequence"] = manifest["sequence"] + 1
-        with pytest.raises(Exception) as exc_info:
-            mobile_ui.verify_signature(manifest, public_key_b64)
-        assert exc_info.value.code == "signature_invalid"
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://127.0.0.1:8787",
+            "http://localhost:8787",
+            "http://[::1]:8787",
+        ],
+    )
+    def test_loopback_http_allowed(self, url):
+        assert mobile_ui.is_allowed_update_base_url(url) is True
 
-    def test_wrong_public_key(self, keypair):
-        private_key, _ = keypair
-        other = ed25519.Ed25519PrivateKey.generate()
-        other_pub = base64.b64encode(other.public_key().public_bytes_raw()).decode("ascii")
-        raw = _base_raw()
-        signed = _sign_manifest(raw, private_key)
-        manifest = mobile_ui.parse_and_validate(signed)
-        with pytest.raises(errors.SignatureError):
-            mobile_ui.verify_signature(manifest, other_pub)
-
-    def test_signed_payload_canonical(self, keypair):
-        private_key, public_key_b64 = keypair
-        files = [{"path": "index.html", "sha256": "c" * 64, "size": 5}]
-        raw = _base_raw("ff00aa11", sequence=42)
-        raw["files"] = files
-        signed = _sign_manifest(raw, private_key)
-        manifest = mobile_ui.parse_and_validate(signed)
-        expected = json.dumps(
-            {"schema": 2, "sequence": 42, "version": "ff00aa11", "files": files},
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
-        payload = mobile_ui.signed_payload(manifest)
-        assert payload == expected
-        assert b'"sequence":' in payload
-        mobile_ui.verify_signature(manifest, public_key_b64)
-
-
-class TestParsePublicKeys:
-    def test_single_key(self, keypair):
-        _, public_key_b64 = keypair
-        assert mobile_ui.parse_public_keys(public_key_b64) == [public_key_b64]
-
-    def test_comma_separated_with_spaces(self, keypair):
-        _, public_key_b64 = keypair
-        other = ed25519.Ed25519PrivateKey.generate()
-        other_pub = base64.b64encode(other.public_key().public_bytes_raw()).decode("ascii")
-        raw = f" {other_pub} , {public_key_b64} "
-        assert mobile_ui.parse_public_keys(raw) == [other_pub, public_key_b64]
-
-    def test_empty_entries_dropped(self):
-        assert mobile_ui.parse_public_keys("a,,b") == ["a", "b"]
-
-    def test_empty_string(self):
-        assert mobile_ui.parse_public_keys("") == []
-
-
-class TestVerifySignatureAny:
-    def _signed_manifest(self, keypair):
-        private_key, public_key_b64 = keypair
-        raw = _base_raw()
-        signed = _sign_manifest(raw, private_key)
-        return mobile_ui.parse_and_validate(signed), public_key_b64
-
-    def test_second_key_matches(self, keypair):
-        manifest, public_key_b64 = self._signed_manifest(keypair)
-        other = ed25519.Ed25519PrivateKey.generate()
-        other_pub = base64.b64encode(other.public_key().public_bytes_raw()).decode("ascii")
-        mobile_ui.verify_signature_any(manifest, [other_pub, public_key_b64])
-
-    def test_first_key_matches(self, keypair):
-        manifest, public_key_b64 = self._signed_manifest(keypair)
-        mobile_ui.verify_signature_any(manifest, [public_key_b64])
-
-    def test_none_match(self, keypair):
-        manifest, _ = self._signed_manifest(keypair)
-        other = ed25519.Ed25519PrivateKey.generate()
-        other_pub = base64.b64encode(other.public_key().public_bytes_raw()).decode("ascii")
-        with pytest.raises(Exception) as exc_info:
-            mobile_ui.verify_signature_any(manifest, [other_pub])
-        assert exc_info.value.code == "signature_invalid"
-
-    def test_empty_list(self, keypair):
-        manifest, _ = self._signed_manifest(keypair)
-        with pytest.raises(Exception) as exc_info:
-            mobile_ui.verify_signature_any(manifest, [])
-        assert exc_info.value.code == "signature_invalid"
-
-    def test_malformed_first_skipped(self, keypair):
-        manifest, public_key_b64 = self._signed_manifest(keypair)
-        mobile_ui.verify_signature_any(manifest, ["not-a-valid-key!!!", public_key_b64])
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "",
+            "http://evil.example/embed",
+            "ftp://127.0.0.1",
+            "not-a-url",
+        ],
+    )
+    def test_disallowed_urls(self, url):
+        assert mobile_ui.is_allowed_update_base_url(url) is False

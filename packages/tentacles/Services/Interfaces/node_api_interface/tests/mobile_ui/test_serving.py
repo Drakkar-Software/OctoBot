@@ -70,8 +70,8 @@ def mobile_app(tmp_path, bundle_files):
     _write_installed_bundle(tmp_path, version, bundle_files)
     app = fastapi.FastAPI()
     app.state.mobile_ui_store = mobile_ui.MobileUiStore(
-        tmp_path, "http://unused", "unused"
-    )
+            tmp_path, "http://127.0.0.1:1"
+        )
     mobile_ui.add_mobile_ui_routes(app)
     return app, version
 
@@ -99,7 +99,7 @@ def test_first_slice_examples(mobile_app):
 
 def test_not_installed_returns_503(tmp_path):
     app = fastapi.FastAPI()
-    app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "", "")
+    app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "")
     mobile_ui.add_mobile_ui_routes(app)
     client = TestClient(app)
     response = client.get("/mobile")
@@ -150,7 +150,7 @@ def test_large_file_streamed_intact(tmp_path, bundle_files):
     version = "dddddddddddddddd"
     _write_installed_bundle(tmp_path, version, files)
     app = fastapi.FastAPI()
-    app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "http://unused", "unused")
+    app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "http://127.0.0.1:1")
     mobile_ui.add_mobile_ui_routes(app)
     client = TestClient(app)
     response = client.get("/mobile/big.bin")

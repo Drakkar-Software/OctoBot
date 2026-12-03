@@ -57,19 +57,30 @@ def _default_root_dir() -> pathlib.Path:
     return pathlib.Path(constants.DEFAULT_ROOT_DIR_RELATIVE)
 
 
+def is_allowed_update_base_url(url: str) -> bool:
+    if not url:
+        return False
+    try:
+        parsed = urllib_parse.urlparse(url)
+    except ValueError:
+        return False
+    if parsed.scheme == "https" and parsed.netloc:
+        return True
+    if parsed.scheme == "http":
+        host = parsed.hostname
+        if host in ("127.0.0.1", "localhost", "::1"):
+            return True
+    return False
+
+
 def build_default_store() -> "MobileUiStore":
     update_base_url = os.environ.get(
         constants.ENV_UPDATE_BASE_URL,
         constants.DEFAULT_UPDATE_BASE_URL,
     )
-    public_key = os.environ.get(
-        constants.ENV_MANIFEST_PUBLIC_KEY,
-        constants.DEFAULT_MANIFEST_PUBLIC_KEY,
-    )
     return MobileUiStore(
         root_dir=_default_root_dir(),
         update_base_url=update_base_url,
-        public_key=public_key,
     )
 
 
@@ -78,19 +89,16 @@ class MobileUiStore:
         self,
         root_dir: pathlib.Path | str,
         update_base_url: str,
-        public_key: str,
     ) -> None:
         self.root_dir = pathlib.Path(root_dir)
         self.update_base_url = update_base_url.rstrip("/")
-        self.public_key = public_key
-        self.public_keys = manifest_module.parse_public_keys(public_key)
         self.latest_version: str | None = None
         self.latest_sequence: int | None = None
         self.last_error: enums.MobileUiErrorCode | None = None
         self._install_task: asyncio.Task[None] | None = None
 
     def _is_configured(self) -> bool:
-        return bool(self.update_base_url and self.public_keys)
+        return is_allowed_update_base_url(self.update_base_url)
 
     def _current_file_path(self) -> pathlib.Path:
         return self.root_dir / constants.CURRENT_FILE_NAME
@@ -236,7 +244,7 @@ class MobileUiStore:
                 "mobile UI manifest is older than the installed version"
             )
 
-    async def _fetch_verified_manifest(self) -> manifest_module.Manifest:
+    async def _fetch_validated_manifest(self) -> manifest_module.Manifest:
         timeout = aiohttp.ClientTimeout(
             total=constants.MANIFEST_FETCH_TIMEOUT_SECONDS,
             connect=constants.CONNECT_TIMEOUT_SECONDS,
@@ -259,12 +267,6 @@ class MobileUiStore:
         except errors.ManifestInvalidError as exc:
             self.last_error = exc.code
             raise
-        try:
-            manifest_module.verify_signature_any(parsed, self.public_keys)
-        except errors.SignatureError as exc:
-            self.last_error = exc.code
-            raise
-
         self._assert_not_rollback(parsed)
         return parsed
 
@@ -276,7 +278,7 @@ class MobileUiStore:
             return self.get_status()
 
         try:
-            parsed = await self._fetch_verified_manifest()
+            parsed = await self._fetch_validated_manifest()
         except errors.ManifestRollbackError as err:
             self.last_error = err.code
             _logger.warning("Mobile UI update check refused rollback: %s", err.message)
@@ -306,7 +308,7 @@ class MobileUiStore:
         self.root_dir.mkdir(parents=True, exist_ok=True)
         self._versions_dir().mkdir(parents=True, exist_ok=True)
 
-        parsed = await self._fetch_verified_manifest()
+        parsed = await self._fetch_validated_manifest()
 
         self.latest_version = parsed["version"]
         self.latest_sequence = parsed["sequence"]
