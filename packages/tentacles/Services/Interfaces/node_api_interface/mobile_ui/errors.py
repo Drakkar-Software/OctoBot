@@ -40,10 +40,6 @@ class ManifestInvalidError(MobileUiError):
     code = enums.MobileUiErrorCode.MANIFEST_INVALID
 
 
-class SignatureError(MobileUiError):
-    code = enums.MobileUiErrorCode.SIGNATURE_INVALID
-
-
 class FileDownloadError(MobileUiError):
     code = enums.MobileUiErrorCode.DOWNLOAD_FAILED
 

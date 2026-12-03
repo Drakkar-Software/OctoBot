@@ -29,7 +29,6 @@ class MobileUiErrorCode(enum.StrEnum):
     NOT_CONFIGURED = "not_configured"
     MANIFEST_FETCH_FAILED = "manifest_fetch_failed"
     MANIFEST_INVALID = "manifest_invalid"
-    SIGNATURE_INVALID = "signature_invalid"
     DOWNLOAD_FAILED = "download_failed"
     INTEGRITY_CHECK_FAILED = "integrity_check_failed"
     INSTALL_FAILED = "install_failed"
