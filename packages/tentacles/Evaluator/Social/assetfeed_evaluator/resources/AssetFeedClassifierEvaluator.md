@@ -8,7 +8,7 @@ pair's base asset (for example BTC for BTC/USDT) or the cryptocurrency name.
 
 Set the `ASSETFEED_API_KEY` environment variable to your AssetFeed API key. Keys are created at
 [assetfeed.com/api-keys](https://assetfeed.com/api-keys?utm_source=drakkar-software-octobot&utm_medium=integration)
-with a free AssetFeed account. See pricing on assetfeed.com for the limits.
+with an AssetFeed account. Plans and limits are on [assetfeed.com/pricing](https://assetfeed.com/pricing?utm_source=drakkar-software-octobot&utm_medium=integration).
 
 Each classified post is sent to the AssetFeed API. OctoBot can only see messages from a chat/group where its
 Telegram bot (in OctoBot configuration) has been invited, and the privacy mode of the bot must be disabled
