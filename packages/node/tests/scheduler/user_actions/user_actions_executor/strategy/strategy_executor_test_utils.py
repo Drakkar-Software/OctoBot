@@ -32,10 +32,11 @@ def minimal_strategy(
     strategy_id: str,
     name: str = "Test strategy",
     version: str = "1.0.0",
+    profile_data: dict | None = None,
 ) -> protocol_models.Strategy:
     configuration = protocol_models.GenericProcessConfiguration(
         configuration_type=protocol_models.ActionConfigurationType.GENERIC_PROCESS,
-        profile_data={"profile_details": {"id": strategy_id}},
+        profile_data=profile_data or {"profile_details": {"id": strategy_id}},
     )
     return protocol_models.Strategy(
         id=strategy_id,

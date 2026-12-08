@@ -14,6 +14,9 @@
 #  You should have received a copy of the GNU General Public License along
 #  with OctoBot. If not, see <https://www.gnu.org/licenses/>.
 
+import typing
+
+import octobot_sync.sync.collection_backend.errors as collection_errors
 import octobot_sync.sync.collection_providers as collection_providers
 import octobot_protocol.models as protocol_models
 
@@ -41,6 +44,21 @@ def _get_create_strategy_payload(
     return payload
 
 
+def _is_identical_strategy(
+    stored_strategy: protocol_models.Strategy,
+    strategy: protocol_models.Strategy,
+) -> bool:
+    """True when ``strategy`` is a replay of the already stored ``stored_strategy``.
+
+    Compares the canonical ``to_dict()`` forms: protocol models dump with
+    ``exclude_none=True`` and the configuration oneOf wrapper delegates to its
+    actual instance, matching the strategy provider's load-time sanitizer
+    None-dropping. A re-parsed identical payload therefore compares equal to
+    its stored counterpart regardless of explicit null fields.
+    """
+    return stored_strategy.to_dict() == strategy.to_dict()
+
+
 class CreateStrategyActionExecutor(
     strategy_user_action_executor.StrategyUserActionExecutor,
 ):
@@ -52,13 +70,46 @@ class CreateStrategyActionExecutor(
         strategy_profile_validation.validate_profile_strategy_configuration(
             create_payload.configuration
         )
-        collection_providers.StrategyProvider.instance().create_item(
-            self._user_id,
-            create_payload.configuration,
-        )
+        stored_strategy = self._create_or_reuse_strategy(create_payload.configuration)
         self._mark_user_action_completed(user_action)
         node_journal.record_strategy_create_succeeded(
             strategy_id=create_payload.configuration.id,
-            strategy=create_payload.configuration,
+            strategy=stored_strategy,
             user_action_id=user_action.id,
         )
+
+    def _create_or_reuse_strategy(
+        self,
+        strategy: protocol_models.Strategy,
+    ) -> protocol_models.Strategy:
+        """Register ``strategy``, reusing the already stored item when this
+        ``strategy_create`` replays an identical registered strategy (user
+        action retry, re-executed shared proposal, outbox redelivery).
+
+        Re-raises the provider's ``DuplicateItemError`` when the stored item
+        with the same id holds different content: a conflicting create keeps
+        failing as ``duplicate_item`` (``strategy_edit`` is the replace-by-id
+        path), including when the conflicting item vanishes before it can be
+        compared.
+        """
+        strategy_provider = collection_providers.StrategyProvider.instance()
+        try:
+            strategy_provider.create_item(self._user_id, strategy)
+            return strategy
+        except collection_errors.DuplicateItemError as duplicate_error:
+            stored_strategy = self._get_stored_strategy(strategy.id)
+            if stored_strategy is None or not _is_identical_strategy(stored_strategy, strategy):
+                raise duplicate_error
+            return stored_strategy
+
+    def _get_stored_strategy(
+        self,
+        strategy_id: str,
+    ) -> typing.Optional[protocol_models.Strategy]:
+        try:
+            return collection_providers.StrategyProvider.instance().get_item(
+                self._user_id,
+                strategy_id,
+            )
+        except collection_errors.ItemNotFoundError:
+            return None
