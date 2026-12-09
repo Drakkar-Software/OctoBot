@@ -22,7 +22,15 @@ export { fetchPredictedOrderBook } from './orderBookPreview.js'
 export { fetchRequiredFunds } from './requiredFunds.js'
 export { fetchNodeDslKeywords } from './dsl.js'
 export { createGenericProcessBot, type CreateGenericProcessBotResponse } from './octobots.js'
-export { fetchNodeWalletExport, type NodeWalletExport } from './setup.js'
+export {
+  fetchNodeWalletExport,
+  initStandaloneSetup,
+  initStandaloneSetupUrl,
+  InitStandaloneSetupError,
+  type NodeWalletExport,
+  type InitStandaloneSetupInput,
+  type InitStandaloneSetupSuccess,
+} from './setup.js'
 export {
   parseNodePairingQr,
   parsePairingHost,
