@@ -1,3 +1,4 @@
+import copy
 import typing
 
 import octobot_commons.logging
@@ -313,11 +314,53 @@ class ActionsExecutor:
     def _reset_dag_to(
         self, recall_dag_details: octobot_commons.dsl_interpreter.ReCallingOperatorResult
     ):
+        """
+        Reset the DAG to recall_dag_details.reset_to_id, then ensure executable
+        DSL heads can resume with the recall wait schedule via previous_execution_result.
+
+        After reset_to, action.reset() sets previous_execution_result = result.
+        Same-action recall: that previous is already the ReCalling payload from the
+        operator (e.g. reset_to_id=None, script_override). Leave it — rebuilding
+        would overwrite those fields and would call get_dsl_statement_operator_name
+        on non-single-call scripts (e.g. wait(...) if ... else None).
+
+        Cross-action recall: executable heads often still have evaluator list or
+        None as previous. Inherit the wait onto each DSLScriptActionDetails so
+        get_rescheduled_parameters injects last_execution_result. keyword must be
+        this head's root operator (not the recalling operator) so resolve_dsl_script
+        appends kwargs to the correct call site.
+
+        The previous check runs after reset_to: a schedule that lived only in
+        previous while result was None is cleared by reset() and must be re-inherited.
+        """
         if not recall_dag_details.reset_to_id:
             raise octobot_flow.errors.AutomationDAGResetError(
                 f"Reset to id is required to reset the DAG. got: {recall_dag_details}"
             )
         self._automation.actions_dag.reset_to(recall_dag_details.reset_to_id)
+        recall_wrapper_key = octobot_commons.dsl_interpreter.ReCallingOperatorResult.__name__
+        # Inherit wait onto executable DSL heads that do not already carry ReCalling previous.
+        for action in self._automation.actions_dag.get_executable_actions():
+            if not isinstance(action, octobot_flow.entities.DSLScriptActionDetails):
+                continue
+            if octobot_commons.dsl_interpreter.ReCallingOperatorResult.is_re_calling_operator_result(
+                action.previous_execution_result
+            ):
+                # reset() already carried this head's recall (same-action loop or skip).
+                continue
+            # Cross-action: attach wait; keyword must match this head's operator call site.
+            head_recall = octobot_commons.dsl_interpreter.ReCallingOperatorResult(
+                keyword=octobot_commons.dsl_interpreter.get_dsl_statement_operator_name(
+                    str(action.dsl_script)
+                ),
+                reset_to_id=recall_dag_details.reset_to_id,
+                last_execution_result=copy.deepcopy(
+                    recall_dag_details.last_execution_result
+                ),
+            )
+            action.previous_execution_result = {
+                recall_wrapper_key: head_recall.to_dict(include_default_values=False),
+            }
 
     def _compute_next_execution_scheduled_to(
         self, recall_dag_details: octobot_commons.dsl_interpreter.ReCallingOperatorResult

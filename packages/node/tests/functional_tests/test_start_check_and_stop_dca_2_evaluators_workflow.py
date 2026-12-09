@@ -73,7 +73,9 @@ class TestTriggerTaskDCATwoEvaluatorsDbosIntegration:
         End-to-end maximum-evaluators DCA on BTC/USDC + ETH/USDC with RSI + EMA + strategy.
 
         Cycle 1: BTC buy signal only → 2 BTC entry orders.
-        Cycle 2: no buy signal, BTC fill before strategy → chained sell, DCA does nothing.
+        Cycle 2: forced trigger inside DCA recall wait → evaluators skip (ReCalling
+        previous, not completed eval lists); BTC limit fills via exchange sync; no new
+        entry wave on a second trigger (replaces old early re-run with neutral notes).
         Stop automation cleanly.
         """
         # Build declining-then-fixed OHLCV mocks so evaluators see buy signals on BTC only.
@@ -385,7 +387,7 @@ class TestTriggerTaskDCATwoEvaluatorsDbosIntegration:
                     close=close_by_symbol[dca_sim_util.BTC_USDC],
                 )
 
-                # Cycle 2 — lower close so the deepest BTC buy limit fills before strategy runs.
+                # Cycle 2 — lower close so the deepest BTC buy limit can fill on exchange sync.
                 ohlcv_fetch_mode["use_declining_for_history"] = False
                 btc_buy_orders_after_cycle1 = dca_sim_util.sorted_orders_by_side_and_symbol(
                     open_orders_after_cycle1,
@@ -395,165 +397,144 @@ class TestTriggerTaskDCATwoEvaluatorsDbosIntegration:
                 highest_btc_buy_order = btc_buy_orders_after_cycle1[-1]
                 dca_sim_util.drop_close_below_order_price(close_by_symbol, highest_btc_buy_order)
 
-                # Cycle 2 — evaluators re-run with neutral signals (no new buy intent).
+                # Forced trigger while DCA recall wait is still active: TA heads inherit
+                # the wait schedule; skip-if-wait must leave them incomplete with ReCalling
+                # previous (not completed=True evaluator result lists).
                 await _forced_trigger("ua-signal-dca-2eval-cycle2-evaluators")
-                await dag_assertions_module.wait_for_dag_snapshot(
+                after_skip_workflow = await dag_assertions_module.wait_for_dag_snapshot(
                     temp_dbos_scheduler,
                     metadata_automation_id,
                     {
                         _RSI_ACTION_ID: {
-                            "completed": True,
-                            "result_is_none": False,
+                            "completed": False,
+                            "result_is_none": True,
                             "previous_result_is_none": False,
                         },
                         _EMA_ACTION_ID: {
-                            "completed": True,
-                            "result_is_none": False,
+                            "completed": False,
+                            "result_is_none": True,
                             "previous_result_is_none": False,
                         },
                         _STRATEGY_ACTION_ID: {
                             "completed": False,
                             "result_is_none": True,
-                            "previous_result_is_none": False,
                         },
                     },
                     timeout_seconds=_T_STEP_SECONDS,
                 )
-
-                buys_before_cycle2_strategy, sells_before_cycle2_strategy, trades_before_cycle2_strategy = (
-                    workflow_common_module.buy_sell_trade_counts_from_exchange_elements(
-                        elements_after_cycle1_dca
-                    )
+                after_skip_dag = dag_assertions_module.actions_dag_from_workflow_row(
+                    after_skip_workflow
                 )
-                assert buys_before_cycle2_strategy == 2
-                assert sells_before_cycle2_strategy == 0
-                assert trades_before_cycle2_strategy == 0
+                assert after_skip_dag is not None
+                for evaluator_action_id in (_RSI_ACTION_ID, _EMA_ACTION_ID):
+                    evaluator_action = after_skip_dag.get_actions_by_id()[evaluator_action_id]
+                    assert dsl_interpreter_module.ReCallingOperatorResult.is_re_calling_operator_result(
+                        evaluator_action.previous_execution_result
+                    )
+                assert {action.id for action in after_skip_dag.get_executable_actions()} == {
+                    _RSI_ACTION_ID,
+                    _EMA_ACTION_ID,
+                }
 
-                # Cycle 2 — strategy after fill: chained sell on BTC, still no ETH exposure.
-                cycle2_strategy_deadline = time.monotonic() + _T_STEP_SECONDS
-                elements_after_cycle2_strategy: typing.Any = None
-
-                async def _poll_cycle2_post_fill_state() -> bool:
-                    nonlocal elements_after_cycle2_strategy
+                # Price is already below the deepest buy; exchange sync on the forced-trigger
+                # job can fill the limit and attach chained sells without strategy/DCA running.
+                cycle2_fill_deadline = time.monotonic() + _T_STEP_SECONDS
+                elements_after_cycle2_fill: typing.Any = None
+                while time.monotonic() < cycle2_fill_deadline:
                     for workflow_row in await temp_dbos_scheduler.INSTANCE.list_workflows_async():
                         if automation_states_loader_module.get_automation_id(workflow_row) != metadata_automation_id:
                             continue
-                        reader_after_cycle2 = automation_states_loader_module.get_automation_state_reader(workflow_row)
-                        if reader_after_cycle2 is None:
-                            continue
-                        candidate_elements = reader_after_cycle2.state.automation.exchange_account_elements
-                        _, candidate_sells, candidate_trades = (
-                            workflow_common_module.buy_sell_trade_counts_from_exchange_elements(
-                                candidate_elements
-                            )
-                        )
-                        open_orders = dca_sim_util.open_order_origins_from_exchange_elements(
-                            candidate_elements
-                        )
-                        if not dca_sim_util.is_cycle2_after_lowest_btc_buy_fill(open_orders):
-                            continue
-                        elements_after_cycle2_strategy = candidate_elements
-                        return True
-                    return False
-
-                if not await _poll_cycle2_post_fill_state():
-                    await _forced_trigger("ua-signal-dca-2eval-cycle2-strategy")
-
-                while time.monotonic() < cycle2_strategy_deadline:
-                    for workflow_row in await temp_dbos_scheduler.INSTANCE.list_workflows_async():
-                        if automation_states_loader_module.get_automation_id(workflow_row) != metadata_automation_id:
-                            continue
-                        reader_after_cycle2_strategy = automation_states_loader_module.get_automation_state_reader(
+                        reader_after_cycle2_fill = automation_states_loader_module.get_automation_state_reader(
                             workflow_row
                         )
-                        if reader_after_cycle2_strategy is None:
+                        if reader_after_cycle2_fill is None:
                             continue
                         candidate_elements = (
-                            reader_after_cycle2_strategy.state.automation.exchange_account_elements
-                        )
-                        _, candidate_sells, candidate_trades = (
-                            workflow_common_module.buy_sell_trade_counts_from_exchange_elements(
-                                candidate_elements
-                            )
+                            reader_after_cycle2_fill.state.automation.exchange_account_elements
                         )
                         open_orders = dca_sim_util.open_order_origins_from_exchange_elements(
                             candidate_elements
                         )
                         if not dca_sim_util.is_cycle2_after_lowest_btc_buy_fill(open_orders):
                             continue
-                        elements_after_cycle2_strategy = candidate_elements
+                        elements_after_cycle2_fill = candidate_elements
                         break
-                    if elements_after_cycle2_strategy is not None:
+                    if elements_after_cycle2_fill is not None:
                         break
                     await asyncio.sleep(_POST_STEP_POLL_SECONDS)
                 else:
                     pytest.fail(
-                        "Timed out waiting for cycle-2 strategy fill (>=1 buy, >=1 sell, >=1 trade)"
+                        "Timed out waiting for cycle-2 BTC fill after skip "
+                        "(wanted is_cycle2_after_lowest_btc_buy_fill)"
                     )
 
-                open_orders_after_cycle2_strategy = dca_sim_util.open_order_origins_from_exchange_elements(
-                    elements_after_cycle2_strategy
+                open_orders_after_cycle2_fill = dca_sim_util.open_order_origins_from_exchange_elements(
+                    elements_after_cycle2_fill
                 )
-                btc_counts_after_strategy = dca_sim_util.count_open_orders_for_symbol(
-                    open_orders_after_cycle2_strategy,
+                btc_counts_after_fill = dca_sim_util.count_open_orders_for_symbol(
+                    open_orders_after_cycle2_fill,
                     dca_sim_util.BTC_USDC,
                 )
-                assert btc_counts_after_strategy["buy"] >= 1
-                assert btc_counts_after_strategy["sell"] >= 1
+                assert btc_counts_after_fill["buy"] >= 1
+                assert btc_counts_after_fill["sell"] >= 1
                 assert (
                     dca_sim_util.count_open_orders_for_symbol(
-                        open_orders_after_cycle2_strategy,
+                        open_orders_after_cycle2_fill,
                         dca_sim_util.ETH_USDC,
                     )["buy"]
                     == 0
                 )
 
-                buys_before_cycle2_dca, sells_before_cycle2_dca, _ = (
+                buys_before_second_trigger, sells_before_second_trigger, _ = (
                     workflow_common_module.buy_sell_trade_counts_from_exchange_elements(
-                        elements_after_cycle2_strategy
+                        elements_after_cycle2_fill
                     )
                 )
 
-                # Cycle 2 — DCA step is a no-op when strategy signals do not request new entries.
+                # Still inside wait: another forced trigger must not start a new DCA entry wave.
                 await _forced_trigger("ua-signal-dca-2eval-cycle2-dca")
-                cycle2_dca_deadline = time.monotonic() + _T_STEP_SECONDS
-                elements_after_cycle2_dca: typing.Any = None
-                while time.monotonic() < cycle2_dca_deadline:
+                cycle2_unchanged_deadline = time.monotonic() + _T_STEP_SECONDS
+                elements_after_second_trigger: typing.Any = None
+                while time.monotonic() < cycle2_unchanged_deadline:
                     for workflow_row in await temp_dbos_scheduler.INSTANCE.list_workflows_async():
                         if automation_states_loader_module.get_automation_id(workflow_row) != metadata_automation_id:
                             continue
-                        reader_after_cycle2_dca = automation_states_loader_module.get_automation_state_reader(
+                        reader_after_second_trigger = automation_states_loader_module.get_automation_state_reader(
                             workflow_row
                         )
-                        if reader_after_cycle2_dca is None:
+                        if reader_after_second_trigger is None:
                             continue
-                        candidate_elements = reader_after_cycle2_dca.state.automation.exchange_account_elements
-                        candidate_buys, candidate_sells, candidate_trades = (
+                        candidate_elements = (
+                            reader_after_second_trigger.state.automation.exchange_account_elements
+                        )
+                        candidate_buys, candidate_sells, _ = (
                             workflow_common_module.buy_sell_trade_counts_from_exchange_elements(
                                 candidate_elements
                             )
                         )
                         if (
-                            candidate_buys != buys_before_cycle2_dca
-                            or candidate_sells != sells_before_cycle2_dca
+                            candidate_buys != buys_before_second_trigger
+                            or candidate_sells != sells_before_second_trigger
                         ):
                             continue
-                        elements_after_cycle2_dca = candidate_elements
+                        elements_after_second_trigger = candidate_elements
                         break
-                    if elements_after_cycle2_dca is not None:
+                    if elements_after_second_trigger is not None:
                         break
                     await asyncio.sleep(_POST_STEP_POLL_SECONDS)
                 else:
-                    pytest.fail("Timed out waiting for cycle-2 DCA step to leave orders unchanged")
+                    pytest.fail(
+                        "Timed out waiting for cycle-2 second trigger to leave orders unchanged"
+                    )
 
-                open_orders_after_cycle2_dca = dca_sim_util.open_order_origins_from_exchange_elements(
-                    elements_after_cycle2_dca
+                open_orders_after_second_trigger = dca_sim_util.open_order_origins_from_exchange_elements(
+                    elements_after_second_trigger
                 )
                 assert dca_sim_util.count_open_orders_for_symbol(
-                    open_orders_after_cycle2_dca,
+                    open_orders_after_second_trigger,
                     dca_sim_util.BTC_USDC,
                 ) == dca_sim_util.count_open_orders_for_symbol(
-                    open_orders_after_cycle2_strategy,
+                    open_orders_after_cycle2_fill,
                     dca_sim_util.BTC_USDC,
                 )
 
