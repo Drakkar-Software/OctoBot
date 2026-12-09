@@ -1917,20 +1917,37 @@ async def test_simulator_dca_init_from_empty_state_2_evaluators_1_strategy_and_f
         _assert_dca_buy_ladder_prices(buy_after_dca_eth, close=_FIXED_ETH_USDC_CLOSE)
         _assert_dca_chained_take_profit_orders_for_symbol(open_after_dca_documents, BTC_USDC)
         _assert_dca_chained_take_profit_orders_for_symbol(open_after_dca_documents, ETH_USDC)
+        first_dca_buy_order_ids = {
+            order[trading_enums.ExchangeConstantsOrderColumns.ID.value]
+            for order in buy_after_dca
+        }
 
-        # Step 5 — post-DCA recall: evaluators run again before strategy is re-evaluated
-        ohlcv_fetch_mode["use_declining_for_history"] = True
-        async with octobot_flow.jobs.AutomationJob(after_dca_dump, [], [], {}) as automation_job:
-            await automation_job.run()
+        # Step 5 — early recall inside wait window: evaluators skip; buy orders unchanged
+        triggered_at = after_dca_dump["automation"]["execution"]["previous_execution"]["triggered_at"]
+        with mock.patch.object(time, "time", mock.Mock(return_value=triggered_at + 5)):
+            # Keep flat OHLCV: exchange sync also fetches candles; declining prices would fill limits.
+            ohlcv_fetch_mode["use_declining_for_history"] = False
+            async with octobot_flow.jobs.AutomationJob(after_dca_dump, [], [], {}) as automation_job:
+                await automation_job.run()
+        after_early_recall_dump = automation_job.dump()
+        open_after_early_recall = _open_orders_from_dump(after_early_recall_dump)
+        early_recall_buy_order_ids = {
+            order[trading_enums.ExchangeConstantsOrderColumns.ID.value]
+            for order in _sorted_orders_by_side(
+                open_after_early_recall,
+                trading_enums.TradeOrderSide.BUY.value,
+            )
+        }
+        assert early_recall_buy_order_ids == first_dca_buy_order_ids
+
+        # Step 6 — natural wake after scheduled_to: evaluators run again
+        scheduled_to_after_dca = after_dca_dump["automation"]["execution"]["current_execution"]["scheduled_to"]
+        with mock.patch.object(time, "time", mock.Mock(return_value=scheduled_to_after_dca + 1)):
+            ohlcv_fetch_mode["use_declining_for_history"] = True
+            async with octobot_flow.jobs.AutomationJob(after_early_recall_dump, [], [], {}) as automation_job:
+                await automation_job.run()
         after_re_evaluators_dump = automation_job.dump()
         actions_dag = automation_job.automation_state.automation.actions_dag
-        _assert_dag_snapshot(actions_dag, {
-            "action_init": {"completed": True, "result_is_none": True, "previous_result_is_none": True},
-            "action_dma": {"completed": True, "result_is_none": False, "previous_result_is_none": False},
-            "action_rsi": {"completed": True, "result_is_none": False, "previous_result_is_none": False},
-            "action_strategy": {"completed": False, "result_is_none": True, "previous_result_is_none": False},
-            "action_dca": {"completed": False, "result_is_none": True, "previous_result_is_none": False},
-        })
         dma_action = actions_dag.get_actions_by_id()["action_dma"]
         rsi_action = actions_dag.get_actions_by_id()["action_rsi"]
         assert dma_action.executed_at is not None
@@ -1947,9 +1964,28 @@ async def test_simulator_dca_init_from_empty_state_2_evaluators_1_strategy_and_f
         )
         assert {action.id for action in actions_dag.get_executable_actions()} == {"action_strategy"}
 
-        # Step 6 — fill: drop price below lowest buy to trigger a fill
+        # Step 7 — strategy then DCA again: entry buy order ids change
+        async with octobot_flow.jobs.AutomationJob(after_re_evaluators_dump, [], [], {}) as automation_job:
+            await automation_job.run()
+        after_second_strategy_dump = automation_job.dump()
+        ohlcv_fetch_mode["use_declining_for_history"] = False
+        async with octobot_flow.jobs.AutomationJob(after_second_strategy_dump, [], [], {}) as automation_job:
+            await automation_job.run()
+        after_second_dca_dump = automation_job.dump()
+        open_after_second_dca = _open_orders_from_dump(after_second_dca_dump)
+        buy_after_second_dca = _sorted_orders_by_side(
+            open_after_second_dca, trading_enums.TradeOrderSide.BUY.value
+        )
+        second_dca_buy_order_ids = {
+            order[trading_enums.ExchangeConstantsOrderColumns.ID.value]
+            for order in buy_after_second_dca
+        }
+        assert len(buy_after_second_dca) == 4
+        assert second_dca_buy_order_ids != first_dca_buy_order_ids
+
+        # Step 8 — fill: drop price below lowest buy on the recalled ladder
         lowest_buy_order = min(
-            buy_after_dca,
+            buy_after_second_dca,
             key=lambda order: d_order_price(
                 order[trading_enums.ExchangeConstantsOrderColumns.PRICE.value]
             ),
@@ -1961,15 +1997,50 @@ async def test_simulator_dca_init_from_empty_state_2_evaluators_1_strategy_and_f
         simulated_close_by_symbol[fill_symbol] = float(lowest_buy - decimal.Decimal("10"))
 
         ohlcv_fetch_mode["use_declining_for_history"] = False
-        async with octobot_flow.jobs.AutomationJob(after_dca_dump, [], [], {}) as automation_job:
+        async with octobot_flow.jobs.AutomationJob(after_second_dca_dump, [], [], {}) as automation_job:
             await automation_job.run()
         after_fill_dump = automation_job.dump()
 
         after_fill_portfolio = _portfolio_content_from_dump(after_fill_dump)
-        after_dca_portfolio = _portfolio_content_from_dump(after_dca_dump)
+        after_second_dca_portfolio = _portfolio_content_from_dump(after_second_dca_dump)
         for traded_symbol in TRADED_SYMBOLS:
             base_asset = _base_asset_from_symbol(traded_symbol)
-            before_total = _portfolio_asset_total(after_dca_portfolio, base_asset)
+            before_total = _portfolio_asset_total(after_second_dca_portfolio, base_asset)
+            after_total = _portfolio_asset_total(after_fill_portfolio, base_asset)
+            if traded_symbol == fill_symbol:
+                assert after_total > before_total
+            else:
+                assert after_total == before_total
+
+        open_after_fill = _open_orders_from_dump(after_fill_dump)
+        sell_after_fill = _sorted_orders_by_side(
+            open_after_fill, trading_enums.TradeOrderSide.SELL.value
+        )
+        assert len(sell_after_fill) >= 1
+
+        # Step 8 — fill: drop price below lowest buy on the recalled ladder
+        lowest_buy_order = min(
+            buy_after_second_dca,
+            key=lambda order: d_order_price(
+                order[trading_enums.ExchangeConstantsOrderColumns.PRICE.value]
+            ),
+        )
+        fill_symbol = lowest_buy_order[trading_enums.ExchangeConstantsOrderColumns.SYMBOL.value]
+        lowest_buy = d_order_price(
+            lowest_buy_order[trading_enums.ExchangeConstantsOrderColumns.PRICE.value]
+        )
+        simulated_close_by_symbol[fill_symbol] = float(lowest_buy - decimal.Decimal("10"))
+
+        ohlcv_fetch_mode["use_declining_for_history"] = False
+        async with octobot_flow.jobs.AutomationJob(after_second_dca_dump, [], [], {}) as automation_job:
+            await automation_job.run()
+        after_fill_dump = automation_job.dump()
+
+        after_fill_portfolio = _portfolio_content_from_dump(after_fill_dump)
+        after_second_dca_portfolio = _portfolio_content_from_dump(after_second_dca_dump)
+        for traded_symbol in TRADED_SYMBOLS:
+            base_asset = _base_asset_from_symbol(traded_symbol)
+            before_total = _portfolio_asset_total(after_second_dca_portfolio, base_asset)
             after_total = _portfolio_asset_total(after_fill_portfolio, base_asset)
             if traded_symbol == fill_symbol:
                 assert after_total > before_total

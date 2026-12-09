@@ -454,6 +454,91 @@ class TestPreCompute:
         }]
 
 
+class TestPreComputeWaitingInterval:
+    @staticmethod
+    def _param_with_last_execution(
+        waiting_time: float,
+        last_execution_time: float,
+        reset_to_id: str = "action_init",
+    ) -> dict:
+        inner = {
+            dsl_interpreter.ReCallingOperatorResultKeys.WAITING_TIME.value: waiting_time,
+            dsl_interpreter.ReCallingOperatorResultKeys.LAST_EXECUTION_TIME.value: last_execution_time,
+        }
+        return {
+            dsl_interpreter.ReCallableOperatorMixin.LAST_EXECUTION_RESULT_KEY: {
+                dsl_interpreter.ReCallingOperatorResult.__name__: {
+                    "keyword": "d_c_a_trading_mode",
+                    "reset_to_id": reset_to_id,
+                    "last_execution_result": inner,
+                },
+            },
+        }
+
+    @pytest.mark.asyncio
+    async def test_skips_execute_evaluator_when_remaining_wait_positive(self):
+        operator, _exchange_manager = _operator_with_exchange_manager()
+        fixed_now = 1_700_000_000.0
+        last_execution_time = fixed_now - 600.0
+        full_waiting_time = 7200.0
+        expected_remaining = full_waiting_time - (fixed_now - last_execution_time)
+        execute_evaluator_mock = mock.AsyncMock()
+        with (
+            mock.patch.object(
+                dsl_interpreter.PreComputingCallOperator,
+                "pre_compute",
+                mock.AsyncMock(),
+            ),
+            mock.patch(
+                "octobot_evaluators.evaluators.evaluator_dsl_factory.time.time",
+                mock.Mock(return_value=fixed_now),
+            ),
+            mock.patch.object(operator, "_execute_evaluator", execute_evaluator_mock),
+            mock.patch.object(
+                operator,
+                "get_computed_value_by_parameter",
+                return_value=self._param_with_last_execution(full_waiting_time, last_execution_time),
+            ),
+        ):
+            await operator.pre_compute()
+        execute_evaluator_mock.assert_not_awaited()
+        assert dsl_interpreter.ReCallingOperatorResult.is_re_calling_operator_result(operator.value)
+        recall_wrapper = dsl_interpreter.ReCallingOperatorResult.from_dict(
+            operator.value[dsl_interpreter.ReCallingOperatorResult.__name__]
+        )
+        assert recall_wrapper.reset_to_id == "action_init"
+        assert recall_wrapper.last_execution_result[
+            dsl_interpreter.ReCallingOperatorResultKeys.WAITING_TIME.value
+        ] == pytest.approx(expected_remaining)
+
+    @pytest.mark.asyncio
+    async def test_executes_evaluator_when_wait_expired(self):
+        operator, _exchange_manager = _operator_with_exchange_manager()
+        fixed_now = 1_700_000_000.0
+        last_execution_time = fixed_now - 8000.0
+        full_waiting_time = 7200.0
+        execute_evaluator_mock = mock.AsyncMock(return_value=[{"eval_note": 1}])
+        with (
+            mock.patch.object(
+                dsl_interpreter.PreComputingCallOperator,
+                "pre_compute",
+                mock.AsyncMock(),
+            ),
+            mock.patch(
+                "octobot_evaluators.evaluators.evaluator_dsl_factory.time.time",
+                mock.Mock(return_value=fixed_now),
+            ),
+            mock.patch.object(operator, "_execute_evaluator", execute_evaluator_mock),
+            mock.patch.object(
+                operator,
+                "get_computed_value_by_parameter",
+                return_value=self._param_with_last_execution(full_waiting_time, last_execution_time),
+            ),
+        ):
+            await operator.pre_compute()
+        execute_evaluator_mock.assert_awaited_once()
+
+
 class TestPreComputeTaCartesianProduct:
     @pytest.mark.asyncio
     async def test_executes_evaluator_for_each_symbol_and_time_frame(self):

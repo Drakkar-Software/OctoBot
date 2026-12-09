@@ -235,26 +235,6 @@ class TradingModeOperator(
                 trading_modes.append(trading_mode)
         return trading_modes
 
-    def _remaining_waiting_time(self, param_by_name: dict[str, typing.Any]) -> typing.Optional[float]:
-        last_execution_result = self.get_last_execution_result(param_by_name)
-        if not last_execution_result:
-            return None
-        waiting_time = last_execution_result.get(
-            dsl_interpreter.ReCallingOperatorResultKeys.WAITING_TIME.value
-        )
-        last_execution_time = last_execution_result.get(
-            dsl_interpreter.ReCallingOperatorResultKeys.LAST_EXECUTION_TIME.value
-        )
-        if waiting_time is None or last_execution_time is None:
-            return None
-        try:
-            waiting_time_float = float(waiting_time)
-            last_execution_time_float = float(last_execution_time)
-        except (TypeError, ValueError):
-            return None
-        current_time = time.time()
-        return waiting_time_float - (current_time - last_execution_time_float)
-
     def _create_skipped_waiting_interval_result(
         self,
         trading_mode: "octobot_trading.modes.abstract_trading_mode.AbstractTradingMode",
@@ -287,7 +267,7 @@ class TradingModeOperator(
         matrix_id: str,
         param_by_name: dict[str, typing.Any],
     ) -> dsl_interpreter.ReCallingOperatorResult:
-        remaining_waiting_time = self._remaining_waiting_time(param_by_name)
+        remaining_waiting_time = self.remaining_waiting_time(param_by_name)
         if (
             trading_mode.should_honor_dsl_waiting_interval_on_recall()
             and remaining_waiting_time is not None
