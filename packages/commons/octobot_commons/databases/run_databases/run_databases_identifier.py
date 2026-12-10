@@ -333,6 +333,7 @@ class RunDatabasesIdentifier:
                     optimizer_runs_path, []
                 )
             ]
+        return []
 
     async def get_backtesting_run_ids(self) -> list:
         """
@@ -346,6 +347,7 @@ class RunDatabasesIdentifier:
                     runs_path, []
                 )
             ]
+        return []
 
     @staticmethod
     def parse_optimizer_id(identifier) -> str:
