@@ -16,19 +16,16 @@
         {% for strategy in strategies %}
             <tr>
                 <td>
-                    <a href="{{ strategy.get_product_url() }}?utm_source=octobot&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=cloud_strategies_selector_strategy_name" target="_blank">
-                        <div class="row">
-                            <div class="col-4 pr-1">
-                                <img class="img-fluid package_row_image"
-                                     src="{{strategy.get_logo_url(url_for('static', filename='img/community/tentacles_packages_previews/'))}}"
-                                     alt="Strategy illustration">
-                            </div>
-                            <div class="col-8 text-left my-auto pl-0 font-weight-bold">
-                                {{strategy.get_name(locale) | capitalize}}
-                                <i class="fas fa-external-link-alt"></i>
-                            </div>
+                    <div class="row">
+                        <div class="col-4 pr-1">
+                            <img class="img-fluid package_row_image"
+                                 src="{{strategy.get_logo_url(url_for('static', filename='img/community/tentacles_packages_previews/'))}}"
+                                 alt="Strategy illustration">
                         </div>
-                    </a>
+                        <div class="col-8 text-left my-auto pl-0 font-weight-bold">
+                            {{strategy.get_name(locale) | capitalize}}
+                        </div>
+                    </div>
                 </td>
                 {% if strategy.results %}
                 <td class="align-middle" data-order="{{ strategy.results.get_max_value() }}">
@@ -48,13 +45,7 @@
                 </td>
                 <td class="align-middle">
                     {% if strategy.category %}
-                        {% if strategy.category.get_url() %}
-                            <a href="{{strategy.category.get_url()}}?utm_source=octobot&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=cloud_strategies_selector_strategy_category" target="_blank">
-                                {{ strategy.category.get_name(locale) }} <i class="fas fa-external-link-alt"></i>
-                            </a>
-                        {% else %}
-                            {{ strategy.category.get_name(locale) }}
-                        {% endif %}
+                        {{ strategy.category.get_name(locale) }}
                     {% endif %}
                 </td>
                 <td class="align-middle">

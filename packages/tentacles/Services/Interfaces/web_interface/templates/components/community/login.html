@@ -42,51 +42,6 @@
             </div>
         {% endif %}
     </div>
-    {% if not current_logged_in_email %}
-        <div class="card-footer mx-auto">
-            New to the OctoBot community ? <a href="{{ url_for('community_register', next=after_login_url) }}" class="font-weight-bold">Create your account here.</a>
-        </div>
-    {% endif %}
-</div>
-{%- endmacro %}
-
-{% macro register_form(form, is_in_stating_community_env, after_login_url,
-                    after_login_action=None, details=None) -%}
-<div class="text-center">
-    <div class="card-header">
-        <h2>
-            Join the OctoBot community
-        </h2>
-    </div>
-    <div class="card-body">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-          {% if messages %}
-                {% for category, message in messages %}
-                <div class="alert alert-{{ 'danger' if category == 'error' else 'success' }}">
-                    {{ message }}
-                </div>
-                {% endfor %}
-          {% endif %}
-        {% endwith %}
-        <h5>
-            Create your
-            {% if is_in_stating_community_env() %}
-                <span class="badge badge-light">
-                    Beta
-                </span>
-            {% endif %}
-            Octobot account.
-        </h5>
-        {% if details %}
-        <p>
-            {{ details }}
-        </p>
-        {% endif %}
-        {{ login_form_content(form, 'community_register', after_login_url, after_login_action, "Register") }}
-    </div>
-    <div class="card-footer">
-        Already have an OctoBot account ? <a href="{{ url_for('community_login', next=after_login_url) }}" class="font-weight-bold">Login here.</a>
-    </div>
 </div>
 {%- endmacro %}
 

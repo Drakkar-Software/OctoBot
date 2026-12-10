@@ -17,11 +17,13 @@
 import tentacles.Services.Interfaces.web_interface.models.distributions.node.configuration
 
 from tentacles.Services.Interfaces.web_interface.models.distributions.node.configuration import (
+    build_node_web_ui_url,
     get_node_local_endpoint,
     get_node_web_ui_url,
 )
 
 __all__ = [
+    "build_node_web_ui_url",
     "get_node_local_endpoint",
     "get_node_web_ui_url",
 ]

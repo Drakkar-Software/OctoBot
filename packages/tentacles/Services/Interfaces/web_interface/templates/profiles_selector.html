@@ -2,7 +2,6 @@
 {% set active_page = "profile" %}
 {% set startup_messages_added_classes = "d-none" %}
 
-{% import "components/community/login.html" as login %}
 {% import 'components/config/evaluator_card.html' as m_config_evaluator_card %}
 {% import 'components/community/cloud_strategies_selector.html' as m_cloud_strategies_selector %}
 {% import "components/config/profiles.html" as profiles_macros %}
@@ -11,15 +10,6 @@
 
 {% block body %}
 <br>
-{% if not current_logged_in_email %}
-<div class="login_box mx-auto mb-2">
-    <div class="card">
-    {{ login.register_form(form, is_in_stating_community_env,
-                           url_for("profiles_selector", onboarding=onboarding), after_login_action="sync_account",
-                           details="Access your subscribed profiles as well as additional profiles.") }}
-    </div>
-</div>
-{% endif %}
 <div class="card">
     <div class="card-header d-flex justify-content-between">
         <div>
@@ -75,8 +65,7 @@
                          data-select-profile-url="{{url_for('profile', select='PROFILE_ID',
                                                     next=url_for('trading_type_selector', reboot=True, onboarding=onboarding))}}">
                         <h4 class="text-center mt-4">
-                            Use <a href="{{OCTOBOT_COMMUNITY_URL}}/strategies?utm_source=octobot&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=profile_selector" target="_blank">OctoBot cloud strategies</a>
-                            directly from your OctoBot.
+                            Use OctoBot cloud strategies directly from your OctoBot.
                         </h4>
                         {{ m_cloud_strategies_selector.cloud_strategies_selector(cloud_strategies, LOCALE, "select-profile") }}
                     </div>
