@@ -67,16 +67,6 @@ class Authenticator(singleton.Singleton):
         raise NotImplementedError
 
     @abc.abstractmethod
-    async def register(self, username, password):
-        """
-        Used to create a user account
-        :param username: authentication username
-        :param password: authentication password
-        :return:
-        """
-        raise NotImplementedError
-
-    @abc.abstractmethod
     def get_aiohttp_session(self):
         """
         Get the aiohttp authenticated session

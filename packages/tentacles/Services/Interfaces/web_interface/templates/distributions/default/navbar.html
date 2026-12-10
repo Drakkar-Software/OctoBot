@@ -17,7 +17,7 @@
             <li class="nav-item mx-1 px-0 my-auto {% if 'accounts' == active_page %} active{% endif %}">
                 <a class="nav-link" href="{{ url_for('accounts') }}">Accounts</a>
             </li>
-            {% if not has_open_source_package() %}
+            {% if is_community_authenticated() and not has_open_source_package() %}
                 <li class="nav-item mx-1 px-0 my-auto">
                     <a class="nav-link" href="{{ url_for('extensions') }}"><i class="fa-solid fa-lock"></i> Strategy design</a>
                 </li>

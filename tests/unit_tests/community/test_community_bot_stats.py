@@ -9,8 +9,18 @@ import octobot_commons.authentication as authentication
 
 import octobot_trading.api as trading_api
 
+import octobot.octobot as octobot_module
 import octobot.community.community_bot_stats as community_bot_stats_module
 import octobot.task_manager as task_manager_module
+
+
+class TestCommunityBotStatsDisabledByDefault:
+    def test_task_enabled_is_false_on_new_instance(self):
+        stats = community_bot_stats_module.CommunityBotStats(mock.Mock())
+        assert stats.task_enabled is False
+
+    def test_octobot_has_no_init_community_enablement(self):
+        assert not hasattr(octobot_module.OctoBot, "_init_community")
 
 
 class TestUpdateAuthenticatedBot:

@@ -116,7 +116,7 @@
     </button>
     {% else %}
     <a type="button" class="btn btn-primary btn-lg"
-       href="{{ url_for('community_login', next='extensions') }}">
+       href="{{ url_for('community_login', next=url_for('extensions')) }}">
         Login to install the {{name}}
     </a>
     {% endif %}

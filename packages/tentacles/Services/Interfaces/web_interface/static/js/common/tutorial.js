@@ -60,7 +60,7 @@ _TUTORIALS = {
                 {
                     title: 'Community',
                     element: document.querySelector('#main-nav-community'),
-                    intro: 'Access OctoBot cloud strategies, your OctoBot account and the community stats.'
+                    intro: 'Browse strategies you can customize and backtest on this OctoBot, or use more simply from your OctoBot node.'
                 },
                 {
                     title: 'Customize your dashboard',

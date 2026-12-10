@@ -428,18 +428,6 @@ class CommunityAuthentication(authentication.Authenticator):
             return self.is_logged_in()
         return False
 
-    async def register(self, email, password):
-        if self.must_be_authenticated_through_authenticator():
-            raise authentication.AuthenticationError("Creating a new account is not authorized on this environment.")
-        # always logout before creating a new account
-        await self.logout()
-        self._ensure_community_url()
-        with self._login_process():
-            await self.supabase_client.sign_up(email, password)
-            await self._on_account_updated()
-        if self.is_logged_in():
-            await self.on_signed_in()
-
     async def on_signed_in(self, minimal=False):
         if not self.silent_auth:
             self.logger.info(f"Signed in as {self.get_logged_in_email()}")

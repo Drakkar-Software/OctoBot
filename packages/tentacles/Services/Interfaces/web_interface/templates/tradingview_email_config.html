@@ -32,13 +32,13 @@
         </h2>
     </div>
     <div class="card-body">
-        {% if not is_community_authenticated %}
+        {% if not is_community_authenticated() %}
         <div class="text-center">
             <p>
                 Please login to your OctoBot account to configure your TradingView email alerts.
             </p>
             <a type="button" class="btn btn-primary btn-lg my-4"
-               href="{{ url_for('community_login', next='tradingview_email_config') }}">
+               href="{{ url_for('community_login', next=url_for('tradingview_email_config')) }}">
                 Login
             </a>
             <p>
@@ -151,7 +151,7 @@
             </div>
         {% endif %}
     </div>
-    {% if is_community_authenticated and has_open_source_package() %}
+    {% if is_community_authenticated() and has_open_source_package() %}
     <div class="card-footer">
         <div class="w-75 mx-auto d-sm-block d-md-none pb-2">
             <div class='progress'>

@@ -235,8 +235,7 @@ async def _aihttp_request(session, url):
 
 async def check_page_no_login_redirect(url, session):
     COMMUNITY_LOGIN_CONTAINED_PAGE_SUFFIXES = [
-        "login", "logout", "/profiles_selector",
-        "/community"  # redirects
+        "login", "logout",
     ]
     async with _aihttp_request(session, url) as resp:
         assert resp.status == 200, f"{resp.status=} != 200 ({url=})"

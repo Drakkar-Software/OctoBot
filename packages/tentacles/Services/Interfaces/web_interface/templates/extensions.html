@@ -47,11 +47,12 @@
                     No subscription. Pay with crypto or credit card.
                 </div>
                 <div class="mt-4">
-                    {{ m_tentacle_packages.get_package_button(OCTOBOT_EXTENSION_PACKAGE_1_NAME, is_community_authenticated, has_open_source_package) }}
+                    {{ m_tentacle_packages.get_package_button(OCTOBOT_EXTENSION_PACKAGE_1_NAME, is_community_authenticated(), has_open_source_package) }}
                 </div>
-                {% if is_community_authenticated %}
+                {% if is_community_authenticated() %}
                 <div class="">
                     Authenticated as {{current_logged_in_email}}
+                    <a class="ml-2 small" href="{{ url_for('community_logout', next=url_for('community')) }}">Logout</a>
                 </div>
                 {% endif %}
             </div>
@@ -193,7 +194,7 @@
 
     <div class="py-4 text-center">
         <div>
-            {{ m_tentacle_packages.get_package_button(OCTOBOT_EXTENSION_PACKAGE_1_NAME, is_community_authenticated, has_open_source_package) }}
+            {{ m_tentacle_packages.get_package_button(OCTOBOT_EXTENSION_PACKAGE_1_NAME, is_community_authenticated(), has_open_source_package) }}
         </div>
         <div class="mt-5">
             Any question on the {{OCTOBOT_EXTENSION_PACKAGE_1_NAME}} ? Just
