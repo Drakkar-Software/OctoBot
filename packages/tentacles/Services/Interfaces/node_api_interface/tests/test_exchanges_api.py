@@ -24,6 +24,7 @@ import octobot_trading.api as trading_api
 import octobot_trading.enums as trading_enums
 import octobot_trading.errors as trading_errors
 import tentacles.Services.Interfaces.node_api_interface.core.exchanges as node_exchanges_core
+import tests.test_utils.live_request_timeout_test_util as live_request_timeout_test_util
 
 from tentacles.Services.Interfaces.node_api_interface.tests.conftest import assert_response_headers
 
@@ -32,6 +33,8 @@ _TRADED_PAIRS = "/api/v1/exchanges/traded-pairs"
 _TRADED_PAIRS_AND_TIMEFRAMES = "/api/v1/exchanges/traded-pairs-and-timeframes"
 _DEX_PAIRS = "/api/v1/exchanges/dex_pairs"
 _EXCHANGES_AVAILABILITIES = "/api/v1/exchanges/"
+DEXSCREENER_TIMEOUT_MARKERS = ("ob_dexscreener", "api.dexscreener.com")
+DEXSCREENER_SKIP_LABEL = "DexScreener"
 DEX_BTCB_USDT = "BTCB/USDT"
 BTCB_BSC_TOKEN_ADDRESS = "0x7130d2A12B9BCbFAe4f2634d864A1Ee1Ce3Ead9c"
 USDT_BSC_TOKEN_ADDRESS = "0x55d398326f99059fF775485246999027B3197955"
@@ -534,7 +537,11 @@ class TestExchangesDexPairsIntegration:
             DEX_BTCB_USDT_BEP20_UNISWAP,
             DEX_BTCB_USDT_ADDRESS_ANY_BEP20_DEX,
         ]
-        response = client.get(_DEX_PAIRS, params=_dexscreener_query_params(requested_symbols))
+        response = live_request_timeout_test_util.call_skipping_request_timeout(
+            lambda: client.get(_DEX_PAIRS, params=_dexscreener_query_params(requested_symbols)),
+            markers=DEXSCREENER_TIMEOUT_MARKERS,
+            skip_label=DEXSCREENER_SKIP_LABEL,
+        )
         assert response.status_code == 200
         body: dict = response.json()
         assert set(body.keys()) == set(requested_symbols)

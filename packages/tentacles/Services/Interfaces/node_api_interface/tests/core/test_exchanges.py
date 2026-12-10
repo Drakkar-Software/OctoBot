@@ -27,6 +27,7 @@ import octobot_trading.enums as trading_enums
 import pytest
 
 import tentacles.Services.Interfaces.node_api_interface.core.exchanges as exchanges
+import tests.test_utils.live_request_timeout_test_util as live_request_timeout_test_util
 
 
 def _is_github_actions() -> bool:
@@ -40,6 +41,8 @@ def _public_exchange_name_for_test() -> str:
 
 LIQUID_TEST_SYMBOL = "BTC/USDT"
 DEXSCREENER_EXCHANGE_NAME = "dexscreener"
+DEXSCREENER_TIMEOUT_MARKERS = ("ob_dexscreener", "api.dexscreener.com")
+DEXSCREENER_SKIP_LABEL = "DexScreener"
 DEX_BTCB_USDT = "BTCB/USDT"
 DEX_WBNB_USDT = "WBNB/USDT"
 BSC_NETWORK = "BEP20"
@@ -355,7 +358,11 @@ class TestGetDexPairsForSymbols:
 
     async def test_dexscreener_btcb_usdt_returns_multiple_venues(self) -> None:
         config = _dexscreener_exchange_config()
-        result = await exchanges.get_dex_pairs_for_symbols(config, [DEX_BTCB_USDT])
+        result = await live_request_timeout_test_util.async_call_skipping_request_timeout(
+            lambda: exchanges.get_dex_pairs_for_symbols(config, [DEX_BTCB_USDT]),
+            markers=DEXSCREENER_TIMEOUT_MARKERS,
+            skip_label=DEXSCREENER_SKIP_LABEL,
+        )
         dex_pairs = result[DEX_BTCB_USDT]
         assert len(dex_pairs) >= 2
         for dex_pair in dex_pairs:

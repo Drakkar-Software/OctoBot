@@ -13,6 +13,8 @@
 #
 #  You should have received a copy of the GNU Lesser General Public
 #  License along with this library.
+import datetime
+
 import mock
 import pytest
 
@@ -454,18 +456,27 @@ class TestPreCompute:
         }]
 
 
+_EVAL_SKIP_LOG_FORMAT = (
+    "Skipping evaluator trigger while waiting interval remains "
+    "(evaluator=%s, exchange=%s, symbols=%s, time_frames=%s, "
+    "cryptocurrency=%s, remaining_seconds=%s, next_accepted_at=%s)"
+)
+
+
 class TestPreComputeWaitingInterval:
     @staticmethod
     def _param_with_last_execution(
         waiting_time: float,
         last_execution_time: float,
         reset_to_id: str = "action_init",
+        symbols: list | None = None,
+        time_frames: list | None = None,
     ) -> dict:
         inner = {
             dsl_interpreter.ReCallingOperatorResultKeys.WAITING_TIME.value: waiting_time,
             dsl_interpreter.ReCallingOperatorResultKeys.LAST_EXECUTION_TIME.value: last_execution_time,
         }
-        return {
+        params = {
             dsl_interpreter.ReCallableOperatorMixin.LAST_EXECUTION_RESULT_KEY: {
                 dsl_interpreter.ReCallingOperatorResult.__name__: {
                     "keyword": "d_c_a_trading_mode",
@@ -474,14 +485,22 @@ class TestPreComputeWaitingInterval:
                 },
             },
         }
+        if symbols is not None:
+            params[evaluator_dsl_factory.SYMBOLS_PARAM] = symbols
+        if time_frames is not None:
+            params[evaluator_dsl_factory.TIME_FRAMES_PARAM] = time_frames
+        return params
 
     @pytest.mark.asyncio
     async def test_skips_execute_evaluator_when_remaining_wait_positive(self):
-        operator, _exchange_manager = _operator_with_exchange_manager()
+        operator, exchange_manager = _operator_with_exchange_manager()
         fixed_now = 1_700_000_000.0
         last_execution_time = fixed_now - 600.0
         full_waiting_time = 7200.0
         expected_remaining = full_waiting_time - (fixed_now - last_execution_time)
+        seeded_symbols = ["BTC/USDC"]
+        seeded_time_frames = ["1h"]
+        logger = mock.Mock()
         execute_evaluator_mock = mock.AsyncMock()
         with (
             mock.patch.object(
@@ -494,14 +513,33 @@ class TestPreComputeWaitingInterval:
                 mock.Mock(return_value=fixed_now),
             ),
             mock.patch.object(operator, "_execute_evaluator", execute_evaluator_mock),
+            mock.patch.object(operator, "_get_logger", return_value=logger),
             mock.patch.object(
                 operator,
                 "get_computed_value_by_parameter",
-                return_value=self._param_with_last_execution(full_waiting_time, last_execution_time),
+                return_value=self._param_with_last_execution(
+                    full_waiting_time,
+                    last_execution_time,
+                    symbols=seeded_symbols,
+                    time_frames=seeded_time_frames,
+                ),
             ),
         ):
             await operator.pre_compute()
         execute_evaluator_mock.assert_not_awaited()
+        logger.info.assert_called_once_with(
+            _EVAL_SKIP_LOG_FORMAT,
+            FakeEvaluatorAlpha.get_name(),
+            exchange_manager.exchange_name,
+            seeded_symbols,
+            seeded_time_frames,
+            None,
+            expected_remaining,
+            datetime.datetime.fromtimestamp(
+                fixed_now + expected_remaining,
+                tz=datetime.timezone.utc,
+            ).isoformat(),
+        )
         assert dsl_interpreter.ReCallingOperatorResult.is_re_calling_operator_result(operator.value)
         recall_wrapper = dsl_interpreter.ReCallingOperatorResult.from_dict(
             operator.value[dsl_interpreter.ReCallingOperatorResult.__name__]

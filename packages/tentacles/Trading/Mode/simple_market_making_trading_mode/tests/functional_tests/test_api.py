@@ -14,6 +14,7 @@ import octobot_commons.symbols.symbol_util as commons_symbols
 
 import tentacles.Trading.Mode.simple_market_making_trading_mode.api.api_handlers as api_handlers
 import tentacles.Trading.Mode.simple_market_making_trading_mode.api.constants as api_constants
+import tests.test_utils.live_request_timeout_test_util as live_request_timeout_test_util
 
 dotenv.load_dotenv(verbose=False)
 
@@ -25,6 +26,8 @@ skip_without_alchemy_api_key = pytest.mark.skipif(
 
 BINGX_EXCHANGE_NAME = "bingx"
 DEXSCREENER_EXCHANGE_NAME = "dexscreener"
+DEXSCREENER_TIMEOUT_MARKERS = ("ob_dexscreener", "api.dexscreener.com")
+DEXSCREENER_SKIP_LABEL = "DexScreener"
 DEFILLAMA_EXCHANGE_NAME = "defillama"
 ALCHEMY_EXCHANGE_NAME = "alchemy"
 BINGX_TRADING_PAIR = "BTC/USDT"
@@ -79,6 +82,16 @@ BASE_UNISWAPV3_SUFFIX = (
 )
 ALCHEMY_WETH_USDC_TRADING_PAIR = f"{WETH_BASE}/{USDC_BASE}{BASE_UNISWAPV3_SUFFIX}"
 ALCHEMY_WETH_USDC_ADDRESS_FORMULA = f'price("{ALCHEMY_WETH_USDC_TRADING_PAIR}")'
+
+
+async def _dispatch_market_making_request_skipping_dexscreener_timeout(
+    request_data: typing.Any,
+) -> tuple[typing.Any, int]:
+    return await live_request_timeout_test_util.async_call_skipping_request_timeout(
+        lambda: api_handlers.dispatch_market_making_request(request_data),
+        markers=DEXSCREENER_TIMEOUT_MARKERS,
+        skip_label=DEXSCREENER_SKIP_LABEL,
+    )
 
 
 pytestmark = pytest.mark.asyncio
@@ -264,7 +277,7 @@ class TestDispatchMarketMakingRequestPredictedOrderBook:
                 )
             ],
         )
-        body, status = await api_handlers.dispatch_market_making_request(request_data)
+        body, status = await _dispatch_market_making_request_skipping_dexscreener_timeout(request_data)
         assert status == 200
         _assert_successful_predicted_order_book(body, BINGX_EXCHANGE_NAME, BINGX_TRADING_PAIR)
 
@@ -294,7 +307,7 @@ class TestDispatchMarketMakingRequestPredictedOrderBook:
                 )
             ],
         )
-        body, status = await api_handlers.dispatch_market_making_request(request_data)
+        body, status = await _dispatch_market_making_request_skipping_dexscreener_timeout(request_data)
         assert status == 200
         _assert_successful_predicted_order_book(body, BINGX_EXCHANGE_NAME, BINGX_TRADING_PAIR)
 
@@ -324,7 +337,7 @@ class TestDispatchMarketMakingRequestPredictedOrderBook:
                 )
             ],
         )
-        body, status = await api_handlers.dispatch_market_making_request(request_data)
+        body, status = await _dispatch_market_making_request_skipping_dexscreener_timeout(request_data)
         assert status == 200
         _assert_successful_predicted_order_book(body, BINGX_EXCHANGE_NAME, BINGX_TRADING_PAIR)
 
@@ -354,7 +367,7 @@ class TestDispatchMarketMakingRequestPredictedOrderBook:
                 )
             ],
         )
-        body, status = await api_handlers.dispatch_market_making_request(request_data)
+        body, status = await _dispatch_market_making_request_skipping_dexscreener_timeout(request_data)
         assert status == 200
         _assert_successful_predicted_order_book(body, BINGX_EXCHANGE_NAME, BINGX_TRADING_PAIR)
 
@@ -384,7 +397,7 @@ class TestDispatchMarketMakingRequestPredictedOrderBook:
                 )
             ],
         )
-        body, status = await api_handlers.dispatch_market_making_request(request_data)
+        body, status = await _dispatch_market_making_request_skipping_dexscreener_timeout(request_data)
         assert status == 200
         _assert_successful_predicted_order_book(body, BINGX_EXCHANGE_NAME, BINGX_TRADING_PAIR)
 
@@ -414,7 +427,7 @@ class TestDispatchMarketMakingRequestPredictedOrderBook:
                 )
             ],
         )
-        body, status = await api_handlers.dispatch_market_making_request(request_data)
+        body, status = await _dispatch_market_making_request_skipping_dexscreener_timeout(request_data)
         assert status == 200
         _assert_successful_predicted_order_book(body, BINGX_EXCHANGE_NAME, BINGX_TRADING_PAIR)
 
@@ -548,7 +561,7 @@ class TestDispatchMarketMakingRequestMarketMakingVolume:
                 )
             ],
         )
-        body, status = await api_handlers.dispatch_market_making_request(request_data)
+        body, status = await _dispatch_market_making_request_skipping_dexscreener_timeout(request_data)
         assert status == 200
         _assert_successful_market_making_volume(body, BINGX_EXCHANGE_NAME, BINGX_TRADING_PAIR)
 
@@ -578,7 +591,7 @@ class TestDispatchMarketMakingRequestMarketMakingVolume:
                 )
             ],
         )
-        body, status = await api_handlers.dispatch_market_making_request(request_data)
+        body, status = await _dispatch_market_making_request_skipping_dexscreener_timeout(request_data)
         assert status == 200
         _assert_successful_market_making_volume(body, BINGX_EXCHANGE_NAME, BINGX_TRADING_PAIR)
 

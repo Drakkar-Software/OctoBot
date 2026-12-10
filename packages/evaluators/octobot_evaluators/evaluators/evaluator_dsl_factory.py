@@ -568,10 +568,22 @@ class EvaluatorOperator(
                 current_time + remaining_waiting_time,
                 tz=datetime.timezone.utc,
             ).isoformat()
+            time_frames = self._get_time_frames_param(param_by_name)
+            cryptocurrency_override = param_by_name.get(CRYPTOCURRENCY_PARAM)
+            if issubclass(evaluator_class, evaluators.StrategyEvaluator):
+                symbols = self._get_strategy_symbols_from_dynamic_dependencies(param_by_name)
+            else:
+                symbols = self._get_symbols_param(param_by_name)
+            reset_to_id = self.get_injected_reset_to_id(param_by_name)
             self._get_logger().info(
                 "Skipping evaluator trigger while waiting interval remains "
-                "(evaluator=%s, remaining_seconds=%s, next_accepted_at=%s)",
+                "(evaluator=%s, exchange=%s, symbols=%s, time_frames=%s, "
+                "cryptocurrency=%s, remaining_seconds=%s, next_accepted_at=%s)",
                 evaluator_class.get_name(),
+                exchange_manager.exchange_name,
+                symbols,
+                time_frames,
+                cryptocurrency_override,
                 remaining_waiting_time,
                 next_accepted_at,
             )
@@ -579,7 +591,7 @@ class EvaluatorOperator(
                 self.get_name(),
                 waiting_time=remaining_waiting_time,
                 last_execution_time=current_time,
-                reset_to_id=self.get_injected_reset_to_id(param_by_name),
+                reset_to_id=reset_to_id,
             )
             return
         time_frames = self._get_time_frames_param(param_by_name)
