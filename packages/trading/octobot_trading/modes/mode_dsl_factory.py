@@ -240,16 +240,20 @@ class TradingModeOperator(
         trading_mode: "octobot_trading.modes.abstract_trading_mode.AbstractTradingMode",
         param_by_name: dict[str, typing.Any],
         remaining_waiting_time: float,
+        exchange_name: str,
     ) -> dsl_interpreter.ReCallingOperatorResult:
         current_time = time.time()
         next_accepted_at = datetime.datetime.fromtimestamp(
             current_time + remaining_waiting_time,
             tz=datetime.timezone.utc,
         ).isoformat()
+        reset_to_id = trading_mode.get_dsl_recall_reset_to_action_id(param_by_name)
         self._get_logger().info(
             "Skipping trading mode trigger while waiting interval remains "
-            "(mode=%s, remaining_seconds=%s, next_accepted_at=%s)",
+            "(mode=%s, exchange=%s, symbol=%s, remaining_seconds=%s, next_accepted_at=%s)",
             trading_mode.get_name(),
+            exchange_name,
+            trading_mode.symbol,
             remaining_waiting_time,
             next_accepted_at,
         )
@@ -258,7 +262,7 @@ class TradingModeOperator(
             waiting_time=remaining_waiting_time,
             last_execution_time=current_time,
             state=self.get_previous_state(param_by_name) or {},
-            reset_to_id=trading_mode.get_dsl_recall_reset_to_action_id(param_by_name),
+            reset_to_id=reset_to_id,
         )
 
     async def _execute_trading_mode(
@@ -273,10 +277,12 @@ class TradingModeOperator(
             and remaining_waiting_time is not None
             and remaining_waiting_time > 0
         ):
+            exchange_manager = self.get_exchange_manager()
             return self._create_skipped_waiting_interval_result(
                 trading_mode,
                 param_by_name,
                 remaining_waiting_time,
+                exchange_manager.exchange_name,
             )
         last_execution_time = time.time()
         manual_trigger_kwargs = {"matrix_id": matrix_id}

@@ -151,7 +151,7 @@ def _trading_mode_mock(
 
 _SKIP_LOG_FORMAT = (
     "Skipping trading mode trigger while waiting interval remains "
-    "(mode=%s, remaining_seconds=%s, next_accepted_at=%s)"
+    "(mode=%s, exchange=%s, symbol=%s, remaining_seconds=%s, next_accepted_at=%s)"
 )
 
 
@@ -919,8 +919,9 @@ class TestExecuteTradingModeWaitingInterval:
 
     async def test_skips_manual_trigger_and_logs_when_honor_and_remaining_positive(self):
         # Honor interval: remaining wait positive — no manual_trigger, skip log emitted
-        op, _exchange_manager = _operator_with_exchange_manager()
+        op, exchange_manager = _operator_with_exchange_manager()
         trading_mode = _trading_mode_mock(waiting_time=604800.0, name="DCATradingMode")
+        trading_mode.symbol = "BTC/USDT"
         trading_mode.should_honor_dsl_waiting_interval_on_recall = mock.Mock(return_value=True)
         fixed_now = 1_700_000_000.0
         last_execution_time = fixed_now - 600.0
@@ -940,6 +941,37 @@ class TestExecuteTradingModeWaitingInterval:
         logger.info.assert_called_once_with(
             _SKIP_LOG_FORMAT,
             "DCATradingMode",
+            exchange_manager.exchange_name,
+            "BTC/USDT",
+            expected_remaining,
+            datetime.datetime.fromtimestamp(
+                fixed_now + expected_remaining,
+                tz=datetime.timezone.utc,
+            ).isoformat(),
+        )
+
+    async def test_skips_and_logs_when_symbol_is_none(self):
+        op, exchange_manager = _operator_with_exchange_manager()
+        trading_mode = _trading_mode_mock(waiting_time=604800.0, name="DCATradingMode")
+        trading_mode.symbol = None
+        trading_mode.should_honor_dsl_waiting_interval_on_recall = mock.Mock(return_value=True)
+        fixed_now = 1_700_000_000.0
+        last_execution_time = fixed_now - 600.0
+        full_waiting_time = 604800.0
+        expected_remaining = full_waiting_time - (fixed_now - last_execution_time)
+        logger = mock.Mock()
+        param_by_name = self._param_with_last_execution(full_waiting_time, last_execution_time)
+        with (
+            mock.patch("octobot_trading.modes.mode_dsl_factory.time.time", return_value=fixed_now),
+            mock.patch.object(op, "_get_logger", return_value=logger),
+        ):
+            await op._execute_trading_mode(trading_mode, _TEST_MATRIX_ID, param_by_name)
+        trading_mode.manual_trigger.assert_not_awaited()
+        logger.info.assert_called_once_with(
+            _SKIP_LOG_FORMAT,
+            "DCATradingMode",
+            exchange_manager.exchange_name,
+            None,
             expected_remaining,
             datetime.datetime.fromtimestamp(
                 fixed_now + expected_remaining,
