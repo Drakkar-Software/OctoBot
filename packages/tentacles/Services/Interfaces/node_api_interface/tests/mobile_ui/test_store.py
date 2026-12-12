@@ -576,3 +576,96 @@ async def test_schema1_installed_does_not_block_install(tmp_path):
         assert store.get_status()["installed_version"] == version_new
 
     await _run_with_server(state, run)
+
+
+def test_build_file_download_url_keeps_at_sign_encoded():
+    scoped_path = (
+        "assets/__node_modules/@expo-google-fonts/dm-mono/"
+        "400Regular/DMMono_400Regular.ttf"
+    )
+    download_url = mobile_ui.build_file_download_url(
+        "https://example.test/embed",
+        "abcd1234abcd1234",
+        scoped_path,
+    )
+    assert "%40expo-google-fonts" in download_url.raw_path
+    assert "@expo-google-fonts" not in download_url.raw_path
+
+
+@pytest.mark.asyncio
+async def test_install_succeeds_when_server_redirects_unencoded_at(tmp_path):
+    version = "a1a1a1a1a1a1a1a1"
+    index = b"<html>mobile</html>"
+    font = b"font-bytes"
+    font_path = (
+        "assets/__node_modules/@expo-google-fonts/dm-mono/"
+        "400Regular/DMMono_400Regular.ttf"
+    )
+    files = [
+        test_server.file_entry("index.html", index),
+        test_server.file_entry(font_path, font),
+    ]
+    state = test_server.MobileUiTestServerState()
+    state.manifest = test_server.build_manifest(version, files)
+    state.file_contents = {
+        (version, "index.html"): index,
+        (version, font_path): font,
+    }
+
+    async def file_handler(request: web.Request) -> web.Response:
+        raw_path = request.rel_url.raw_path
+        if "@" in raw_path:
+            raise web.HTTPTemporaryRedirect(location=raw_path.replace("@", "%40"))
+        version_name = request.match_info["version"]
+        path = request.match_info["path"]
+        content = state.file_contents.get((version_name, path))
+        if content is None:
+            raise web.HTTPNotFound()
+        content_type = "text/html" if path.endswith(".html") else "font/ttf"
+        return web.Response(body=content, content_type=content_type)
+
+    async def run(_base_url: str):
+        app = web.Application()
+        app.router.add_get(
+            f"/{mobile_ui.constants.MANIFEST_FILE_NAME}",
+            lambda _request: web.json_response(state.manifest),
+        )
+        app.router.add_get("/{version}/{path:.+}", file_handler)
+        async with TestServer(app) as server:
+            url = str(server.make_url("")).rstrip("/")
+            store = mobile_ui.MobileUiStore(tmp_path, url)
+            await store.install()
+            status = store.get_status()
+            assert status["state"] == enums.MobileUiState.READY
+            assert status["installed_version"] == version
+            active = store.active_directory()
+            assert active is not None
+            assert (active / font_path).read_bytes() == font
+
+    await run("")
+
+
+@pytest.mark.asyncio
+async def test_download_error_message_includes_path_and_cause(tmp_path):
+    version = "b2b2b2b2b2b2b2b2"
+    index = b"<html>mobile</html>"
+    missing_path = "assets/missing-chunk.js"
+    files = [
+        test_server.file_entry("index.html", index),
+        test_server.file_entry(missing_path, b"placeholder"),
+    ]
+    state = test_server.MobileUiTestServerState()
+    state.manifest = test_server.build_manifest(version, files)
+    state.file_contents = {
+        (version, "index.html"): index,
+    }
+
+    async def run(base_url: str):
+        store = mobile_ui.MobileUiStore(tmp_path, base_url)
+        with pytest.raises(errors.FileDownloadError) as exc_info:
+            await store.install()
+        message = exc_info.value.message
+        assert f"path={missing_path}" in message
+        assert "cause=ClientResponseError" in message
+
+    await _run_with_server(state, run)

@@ -17,7 +17,6 @@
 import asyncio
 import hashlib
 import json
-import logging
 import os
 import pathlib
 import re
@@ -28,6 +27,8 @@ from urllib import parse as urllib_parse
 
 import aiohttp
 import aiohttp.client_exceptions as aiohttp_client_exceptions
+import octobot_commons.logging as commons_logging
+import yarl
 
 try:
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
@@ -50,7 +51,32 @@ class MobileUiStatus(typing.TypedDict):
 
 
 _VERSION_RE = re.compile(constants.VERSION_PATTERN)
-_logger = logging.getLogger("MobileUiStore")
+_logger = commons_logging.get_logger("MobileUiStore")
+_DOWNLOAD_CAUSE_MAX_LEN = 200
+
+
+def build_file_download_url(
+    update_base_url: str,
+    version: str,
+    relative_path: str,
+) -> yarl.URL:
+    """Build a file URL that keeps percent-encoding (e.g. %40) on the wire."""
+    quoted_path = "/".join(
+        urllib_parse.quote(segment, safe="") for segment in relative_path.split("/")
+    )
+    return yarl.URL(
+        f"{update_base_url.rstrip('/')}/{version}/{quoted_path}",
+        encoded=True,
+    )
+
+
+def _format_download_cause(exc: BaseException) -> str:
+    detail = str(exc)
+    if len(detail) > _DOWNLOAD_CAUSE_MAX_LEN:
+        detail = f"{detail[:_DOWNLOAD_CAUSE_MAX_LEN]}..."
+    if detail:
+        return f"{type(exc).__name__}: {detail}"
+    return type(exc).__name__
 
 
 def _default_root_dir() -> pathlib.Path:
@@ -227,7 +253,7 @@ class MobileUiStore:
                 _logger.info("Mobile UI install failed: %s", err.message)
         except Exception as err:
             self.last_error = enums.MobileUiErrorCode.INSTALL_FAILED
-            _logger.exception("Unexpected mobile UI install error: %s", err)
+            _logger.exception(err, True, f"Unexpected mobile UI install error: {err}")
         finally:
             self._install_task = None
 
@@ -293,7 +319,7 @@ class MobileUiStore:
             return self.get_status()
         except Exception as err:
             self.last_error = enums.MobileUiErrorCode.INSTALL_FAILED
-            _logger.exception("Unexpected mobile UI update check error: %s", err)
+            _logger.exception(err, True, f"Unexpected mobile UI update check error: {err}")
             return self.get_status()
 
         self.latest_version = parsed["version"]
@@ -428,13 +454,16 @@ class MobileUiStore:
                         size += len(chunk)
                         digest.update(chunk)
                 if size != expected_size or digest.hexdigest() != expected_sha:
-                    raise errors.FileIntegrityError("reused file failed integrity check")
+                    raise errors.FileIntegrityError(
+                        f"reused file failed integrity check path={relative_path}"
+                    )
                 return
 
-        quoted_path = "/".join(
-            urllib_parse.quote(segment, safe="") for segment in relative_path.split("/")
+        file_url = build_file_download_url(
+            self.update_base_url,
+            version,
+            relative_path,
         )
-        file_url = f"{self.update_base_url}/{version}/{quoted_path}"
         try:
             async with session.get(file_url) as response:
                 response.raise_for_status()
@@ -444,7 +473,8 @@ class MobileUiStore:
                     and not relative_path.endswith(".html")
                 ):
                     raise errors.FileDownloadError(
-                        "unexpected HTML response for non-html asset"
+                        "unexpected HTML response for non-html asset "
+                        f"path={relative_path}"
                     )
                 digest = hashlib.sha256()
                 size = 0
@@ -458,10 +488,15 @@ class MobileUiStore:
         except errors.FileDownloadError:
             raise
         except aiohttp_client_exceptions.ClientError as exc:
-            raise errors.FileDownloadError("failed to download mobile UI file") from exc
+            raise errors.FileDownloadError(
+                "failed to download mobile UI file "
+                f"path={relative_path} cause={_format_download_cause(exc)}"
+            ) from exc
 
         if size != expected_size or digest.hexdigest() != expected_sha:
-            raise errors.FileIntegrityError("downloaded file failed integrity check")
+            raise errors.FileIntegrityError(
+                f"downloaded file failed integrity check path={relative_path}"
+            )
 
     def _prune_old_versions(
         self,
