@@ -46,6 +46,7 @@ ManifestFile = manifest.ManifestFile
 parse_and_validate = manifest.parse_and_validate
 validate_relative_path = manifest.validate_relative_path
 is_allowed_update_base_url = store.is_allowed_update_base_url
+build_file_download_url = store.build_file_download_url
 
 MobileUiStore = store.MobileUiStore
 MobileUiStatus = store.MobileUiStatus
