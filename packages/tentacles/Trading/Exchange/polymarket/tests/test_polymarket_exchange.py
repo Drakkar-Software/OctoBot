@@ -20,6 +20,7 @@ import unittest.mock as mock
 import pytest
 
 import octobot_trading.constants as trading_constants
+import tentacles.Trading.Exchange.polymarket.ccxt as polymarket_ccxt
 import tentacles.Trading.Exchange.polymarket.polymarket_exchange as polymarket_exchange
 from tentacles.Trading.Exchange.polymarket.ccxt.polymarket_async import polymarket as PolymarketCCXT
 
@@ -153,3 +154,74 @@ async def test_fetch_tickers_with_symbols_only_posts_specified_token_ids():
         assert "token_id_B" not in token_ids_in_batch
     assert "SYM_A/USDC" in tickers
     assert "SYM_B/USDC" not in tickers
+
+
+def test_parse_order_book_sorts_rest_levels_and_parses_epoch_ms_timestamp():
+    payload = {
+        "timestamp": "1757908892351",
+        "bids": [
+            {"price": "0.001", "size": "200"},
+            {"price": "0.42", "size": "75"},
+            {"price": "0.65", "size": "50"},
+        ],
+        "asks": [
+            {"price": "0.999", "size": "300"},
+            {"price": "0.80", "size": "60"},
+            {"price": "0.66", "size": "40"},
+        ],
+    }
+    for exchange_cls in (
+        polymarket_ccxt.CCXTAsyncPolymarketExchange,
+        polymarket_ccxt.CCXTPolymarketExchange,
+    ):
+        exchange = exchange_cls({})
+        book = exchange.parse_order_book(payload, "SYM_A/USDC")
+        assert book["bids"] == [[0.65, 50.0], [0.42, 75.0], [0.001, 200.0]]
+        assert book["asks"] == [[0.66, 40.0], [0.8, 60.0], [0.999, 300.0]]
+        assert book["timestamp"] == 1757908892351
+
+
+def test_parse_order_book_accepts_list_levels_and_iso_timestamp():
+    payload = {
+        "timestamp": "2026-02-19T18:45:00Z",
+        "buys": [["0.001", "100"], ["0.65", "50"]],
+        "sells": [["0.999", "100"], ["0.66", "40"]],
+    }
+    for exchange_cls in (
+        polymarket_ccxt.CCXTAsyncPolymarketExchange,
+        polymarket_ccxt.CCXTPolymarketExchange,
+    ):
+        exchange = exchange_cls({})
+        book = exchange.parse_order_book(
+            payload,
+            "SYM_A/USDC",
+            bidsKey="buys",
+            asksKey="sells",
+        )
+        assert book["bids"] == [[0.65, 50.0], [0.001, 100.0]]
+        assert book["asks"] == [[0.66, 40.0], [0.999, 100.0]]
+        assert book["timestamp"] == 1771526700000
+
+
+def test_pro_handle_order_book_populates_sorted_ws_snapshot():
+    ws_exchange = polymarket_ccxt.CCXTProPolymarketExchange({})
+    client = mock.MagicMock()
+    client.subscriptions = {
+        "orderbook:SYM_A/USDC:asset_1": {
+            "symbol": "SYM_A/USDC",
+            "asset_id": "asset_1",
+        }
+    }
+    ws_message = {
+        "event_type": "book",
+        "asset_id": "asset_1",
+        "bids": [["0.01", "100"], ["0.62", "25"]],
+        "asks": [["0.99", "100"], ["0.64", "30"]],
+        "timestamp": "1757908892351",
+    }
+    ws_exchange.handle_order_book(client, ws_message)
+    assert client.resolve.call_count == 1
+    resolved_book = ws_exchange.orderbooks["SYM_A/USDC"]
+    assert list(resolved_book["bids"]) == [[0.62, 25.0], [0.01, 100.0]]
+    assert list(resolved_book["asks"]) == [[0.64, 30.0], [0.99, 100.0]]
+    assert resolved_book["timestamp"] == 1757908892351

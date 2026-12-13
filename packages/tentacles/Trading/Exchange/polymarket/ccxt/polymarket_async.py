@@ -966,30 +966,47 @@ class polymarket(Exchange, ImplicitAPI):
         # }
         # Note: Ensure bids and asks are always arrays to avoid Python transpilation issues
         # safeList can return None, which becomes None in Python, causing len() to fail
-        bids = self.safe_list(orderbook, 'bids', []) or []
-        asks = self.safe_list(orderbook, 'asks', []) or []
+        bids = self.safe_list(orderbook, bidsKey, []) or []
+        asks = self.safe_list(orderbook, asksKey, []) or []
         # Note: Using 'const' without explicit type annotation to avoid Python transpilation issues
         # The transpiler incorrectly preserves TypeScript tuple type annotations(e.g., ': [number, number][]') in Python code
         parsedBids = []
         parsedAsks = []
         for i in range(0, len(bids)):
             bid = bids[i]
-            price = self.safe_number(bid, 'priceNumber', self.safe_number(bid, 'price'))
-            amount = self.safe_number(bid, 'sizeNumber', self.safe_number(bid, 'size'))
+            if isinstance(bid, list):
+                price = self.safe_number(bid, priceKey)
+                amount = self.safe_number(bid, amountKey)
+            else:
+                price = self.safe_number(bid, 'priceNumber', self.safe_number(bid, 'price'))
+                amount = self.safe_number(bid, 'sizeNumber', self.safe_number(bid, 'size'))
             if price is not None and amount is not None:
                 parsedBids.append([price, amount])
         for i in range(0, len(asks)):
             ask = asks[i]
-            price = self.safe_number(ask, 'priceNumber', self.safe_number(ask, 'price'))
-            amount = self.safe_number(ask, 'sizeNumber', self.safe_number(ask, 'size'))
+            if isinstance(ask, list):
+                price = self.safe_number(ask, priceKey)
+                amount = self.safe_number(ask, amountKey)
+            else:
+                price = self.safe_number(ask, 'priceNumber', self.safe_number(ask, 'price'))
+                amount = self.safe_number(ask, 'sizeNumber', self.safe_number(ask, 'size'))
             if price is not None and amount is not None:
                 parsedAsks.append([price, amount])
+        parsedBids = self.sort_by(parsedBids, 0, True)
+        parsedAsks = self.sort_by(parsedAsks, 0)
         # Extract timestamp from orderbook response if available
+        rawTimestamp = self.safe_integer(orderbook, 'timestamp')
         orderbookTimestamp = self.safe_string(orderbook, 'timestamp')
         finalTimestamp = timestamp
-        if orderbookTimestamp is not None:
-            # CLOB API returns timestamp string, convert to milliseconds
-            finalTimestamp = self.parse8601(orderbookTimestamp)
+        if rawTimestamp is not None:
+            if rawTimestamp < 1000000000000:
+                finalTimestamp = rawTimestamp * 1000
+            else:
+                finalTimestamp = rawTimestamp
+        elif orderbookTimestamp is not None:
+            parsedTimestamp = self.parse8601(orderbookTimestamp)
+            if parsedTimestamp is not None:
+                finalTimestamp = parsedTimestamp
         # Extract tick_size and neg_risk from orderbook if available(useful metadata)
         # These are also available via get_tick_size() and get_neg_risk() endpoints
         # Based on py-clob-client: get_tick_size() and get_neg_risk()
