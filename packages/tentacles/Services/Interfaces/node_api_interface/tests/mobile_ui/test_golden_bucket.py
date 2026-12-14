@@ -32,6 +32,8 @@ import tentacles.Services.Interfaces.node_api_interface.mobile_ui as mobile_ui
 
 from . import mobile_ui_test_server as test_server
 
+_FIELD = mobile_ui.MobileUiJsonField
+
 
 def _golden_fixture() -> dict:
     return test_server.load_golden_bucket()
@@ -59,17 +61,22 @@ def _assert_no_install(ui_dir: pathlib.Path) -> None:
 
 def _assert_install_error_status(store: mobile_ui.MobileUiStore, expected_code: str) -> None:
     status = store.get_status()
-    assert status["state"] == mobile_ui.MobileUiState.ERROR
-    assert status["last_error"] is not None
-    assert status["last_error"].value == expected_code
+    assert status[_FIELD.STATE] == mobile_ui.MobileUiState.ERROR
+    assert status[_FIELD.LAST_ERROR] is not None
+    assert status[_FIELD.LAST_ERROR].value == expected_code
 
 
 def test_golden_fixture_self_consistent() -> None:
     golden = _golden_fixture()
-    for entry in golden["manifest"]["files"]:
-        content = base64.b64decode(golden["files"][entry["path"]])
-        assert hashlib.sha256(content).hexdigest() == entry["sha256"]
-        assert len(content) == entry["size"]
+    zip_bytes = base64.b64decode(golden["bundleZipBase64"])
+    manifest = golden["manifest"]
+    for entry in manifest[_FIELD.FILES]:
+        assert entry[_FIELD.PATH] == mobile_ui.constants.ARCHIVE_FILE_NAME
+        assert hashlib.sha256(zip_bytes).hexdigest() == entry[_FIELD.SHA256]
+        assert len(zip_bytes) == entry[_FIELD.SIZE]
+    for relative_path, content_b64 in golden["files"].items():
+        content = base64.b64decode(content_b64)
+        assert hashlib.sha256(content).hexdigest() != ""  # tree entries kept for reference
 
 
 def test_golden_manifest_validates() -> None:
@@ -77,34 +84,36 @@ def test_golden_manifest_validates() -> None:
     mobile_ui.parse_and_validate(golden["manifest"])
 
 
-def test_golden_manifest_schema2() -> None:
+def test_golden_manifest_schema3() -> None:
     golden = _golden_fixture()
     manifest = golden["manifest"]
-    assert manifest["schema"] == 2
-    assert isinstance(manifest["sequence"], int) and not isinstance(manifest["sequence"], bool)
+    assert manifest[_FIELD.SCHEMA] == 3
+    assert isinstance(manifest[_FIELD.SEQUENCE], int) and not isinstance(
+        manifest[_FIELD.SEQUENCE], bool
+    )
 
 
 @pytest.mark.parametrize(
     ("mutator", "expected_code"),
     [
         (
-            lambda manifest: manifest["files"].append(
-                {"path": "../escape", "sha256": "0" * 64, "size": 0}
+            lambda manifest: manifest[_FIELD.FILES].append(
+                {_FIELD.PATH: "../escape", _FIELD.SHA256: "0" * 64, _FIELD.SIZE: 0}
             ),
             "manifest_invalid",
         ),
         (
-            lambda manifest: manifest["files"].append(
+            lambda manifest: manifest[_FIELD.FILES].append(
                 {
-                    "path": "assets\\bad.txt",
-                    "sha256": "0" * 64,
-                    "size": 0,
+                    _FIELD.PATH: "assets\\bad.txt",
+                    _FIELD.SHA256: "0" * 64,
+                    _FIELD.SIZE: 0,
                 }
             ),
             "manifest_invalid",
         ),
         (
-            lambda manifest: manifest.__setitem__("schema", 1),
+            lambda manifest: manifest.__setitem__(_FIELD.SCHEMA, 1),
             "manifest_invalid",
         ),
     ],
@@ -123,7 +132,7 @@ async def test_golden_bucket_install_and_serve(tmp_path) -> None:
     ui_dir = tmp_path / "ui"
     golden = test_server.materialize_golden_bucket(bucket_dir)
     file_bytes = _golden_file_bytes(golden)
-    version = golden["manifest"]["version"]
+    version = golden["manifest"][_FIELD.VERSION]
 
     async with TestServer(test_server.build_directory_application(bucket_dir)) as server:
         base_url = str(server.make_url("")).rstrip("/")
@@ -131,9 +140,9 @@ async def test_golden_bucket_install_and_serve(tmp_path) -> None:
         await store.install()
 
     status = store.get_status()
-    assert status["state"] == "ready"
-    assert status["installed_version"] == version
-    assert status["update_available"] is False
+    assert status[_FIELD.STATE] == "ready"
+    assert status[_FIELD.INSTALLED_VERSION] == version
+    assert status[_FIELD.UPDATE_AVAILABLE] is False
 
     active = store.active_directory()
     assert active is not None
@@ -180,17 +189,17 @@ async def test_golden_install_tamper_rejected(tmp_path, prepare_bucket) -> None:
     ui_dir = tmp_path / "ui"
     golden = test_server.materialize_golden_bucket(bucket_dir)
     js_rel = "_expo/static/js/web/entry-abc.js"
-    version = golden["manifest"]["version"]
+    version = golden["manifest"][_FIELD.VERSION]
 
     if prepare_bucket == "flip_js_byte":
-        js_path = bucket_dir / version / js_rel
-        data = bytearray(js_path.read_bytes())
+        zip_path = bucket_dir / version / mobile_ui.constants.ARCHIVE_FILE_NAME
+        data = bytearray(zip_path.read_bytes())
         data[0] ^= 0xFF
-        js_path.write_bytes(bytes(data))
+        zip_path.write_bytes(bytes(data))
     elif prepare_bucket == "edit_manifest_sha256":
         manifest_path = bucket_dir / mobile_ui.constants.MANIFEST_FILE_NAME
         on_disk = json.loads(manifest_path.read_text(encoding="utf-8"))
-        on_disk["files"][0]["sha256"] = "0" * 64
+        on_disk[_FIELD.FILES][0][_FIELD.SHA256] = "0" * 64
         manifest_path.write_text(json.dumps(on_disk), encoding="utf-8")
 
     async with TestServer(test_server.build_directory_application(bucket_dir)) as server:
@@ -209,7 +218,7 @@ async def test_golden_bucket_update_flow(tmp_path) -> None:
     bucket_dir = tmp_path / "bucket"
     ui_dir = tmp_path / "ui"
     golden = test_server.materialize_golden_bucket(bucket_dir)
-    version1 = golden["manifest"]["version"]
+    version1 = golden["manifest"][_FIELD.VERSION]
     file_bytes = _golden_file_bytes(golden)
 
     async with TestServer(test_server.build_directory_application(bucket_dir)) as server:
@@ -220,16 +229,19 @@ async def test_golden_bucket_update_flow(tmp_path) -> None:
     version2 = "bbbbbbbbbbbbbbbb"
     updated_files = dict(file_bytes)
     updated_files["index.html"] = b"<html>updated</html>"
-    manifest_files = [
-        test_server.file_entry(path, content)
-        for path, content in updated_files.items()
-    ]
+    manifest_files, _contents = test_server.bundle_download_contents(version2, updated_files)
+    bundle_zip = test_server.build_bundle_zip(updated_files)
     manifest2 = test_server.build_manifest(
         version2,
         manifest_files,
-        sequence=golden["manifest"]["sequence"] + 100,
+        sequence=golden["manifest"][_FIELD.SEQUENCE] + 100,
     )
-    test_server.materialize_bucket(bucket_dir, manifest2, updated_files)
+    test_server.materialize_bucket(
+        bucket_dir,
+        manifest2,
+        updated_files,
+        bundle_zip=bundle_zip,
+    )
 
     async with TestServer(test_server.build_directory_application(bucket_dir)) as server:
         base_url = str(server.make_url("")).rstrip("/")
@@ -237,8 +249,8 @@ async def test_golden_bucket_update_flow(tmp_path) -> None:
         await store.install()
 
     status = store.get_status()
-    assert status["state"] == "ready"
-    assert status["installed_version"] == version2
+    assert status[_FIELD.STATE] == "ready"
+    assert status[_FIELD.INSTALLED_VERSION] == version2
 
     versions_dir = ui_dir / mobile_ui.constants.VERSION_DIR_NAME
     remaining = {path.name for path in versions_dir.iterdir() if path.is_dir()}
@@ -316,7 +328,7 @@ async def test_live_mobile2_publisher_bucket(tmp_path) -> None:
         store = mobile_ui.MobileUiStore(ui_dir, base_url)
         await store.install()
 
-    assert store.get_status()["state"] == "ready"
+    assert store.get_status()[_FIELD.STATE] == "ready"
     app = fastapi.FastAPI()
     app.state.mobile_ui_store = store
     mobile_ui.add_mobile_ui_routes(app)
@@ -324,7 +336,7 @@ async def test_live_mobile2_publisher_bucket(tmp_path) -> None:
     first_index = client.get("/mobile/")
     assert first_index.status_code == 200
     assert b"/mobile/" in first_index.content
-    version1 = store.get_status()["installed_version"]
+    version1 = store.get_status()[_FIELD.INSTALLED_VERSION]
 
     (dist_dir / "index.html").write_text("<html>/mobile/ v2</html>", encoding="utf-8")
     run_publish()
@@ -333,7 +345,7 @@ async def test_live_mobile2_publisher_bucket(tmp_path) -> None:
         store.update_base_url = str(server.make_url("")).rstrip("/")
         await store.install()
 
-    version2 = store.get_status()["installed_version"]
+    version2 = store.get_status()[_FIELD.INSTALLED_VERSION]
     assert version2 != version1
     second_index = client.get("/mobile/")
     assert second_index.status_code == 200

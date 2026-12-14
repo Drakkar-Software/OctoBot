@@ -16,33 +16,43 @@
 
 import asyncio
 import json
+import os as os_module
+import pathlib
 
 import aiohttp.web as web
+import mock
 import pytest
 from aiohttp.test_utils import TestServer
 
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui as mobile_ui
+import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui.enums as enums
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui.errors as errors
+
+_FIELD = enums.MobileUiJsonField
 
 from . import mobile_ui_test_server as test_server
 
 
-def _bundle_files(version: str):
-    index = b"<html>mobile</html>"
-    js = b"console.log('entry');"
-    logo = b"\x89PNG"
-    files = [
-        test_server.file_entry("index.html", index),
-        test_server.file_entry("_expo/static/js/web/entry-abc.js", js),
-        test_server.file_entry("assets/logo.png", logo),
-    ]
-    contents = {
-        (version, "index.html"): index,
-        (version, "_expo/static/js/web/entry-abc.js"): js,
-        (version, "assets/logo.png"): logo,
+def _bundle_tree() -> dict[str, bytes]:
+    return {
+        "index.html": b"<html>mobile</html>",
+        "_expo/static/js/web/entry-abc.js": b"console.log('entry');",
+        "assets/logo.png": b"\x89PNG",
     }
-    return files, contents
+
+
+def _bundle_files(version: str) -> tuple[list[dict], dict[tuple[str, str], bytes], dict[str, bytes]]:
+    tree = _bundle_tree()
+    files, contents = test_server.bundle_download_contents(version, tree)
+    return files, contents, tree
+
+
+def _bundle_files_for_tree(
+    version: str,
+    tree: dict[str, bytes],
+) -> tuple[list[dict], dict[tuple[str, str], bytes]]:
+    return test_server.bundle_download_contents(version, tree)
 
 
 async def _run_with_server(state, coroutine):
@@ -55,7 +65,7 @@ async def _run_with_server(state, coroutine):
 @pytest.mark.asyncio
 async def test_first_install(tmp_path):
     version = "abcd1234abcd1234"
-    files, contents = _bundle_files(version)
+    files, contents, tree = _bundle_files(version)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files)
     state.file_contents = contents
@@ -64,13 +74,13 @@ async def test_first_install(tmp_path):
         store = mobile_ui.MobileUiStore(tmp_path, base_url)
         await store.install()
         status = store.get_status()
-        assert status["state"] == enums.MobileUiState.READY
-        assert status["installed_version"] == version
+        assert status[_FIELD.STATE] == enums.MobileUiState.READY
+        assert status[_FIELD.INSTALLED_VERSION] == version
         active = store.active_directory()
         assert active is not None
-        assert (active / "index.html").read_bytes() == contents[(version, "index.html")]
+        assert (active / "index.html").read_bytes() == tree["index.html"]
         assert (tmp_path / "current.json").read_text(encoding="utf-8") == json.dumps(
-            {"version": version}, separators=(",", ":")
+            {_FIELD.VERSION: version}, separators=(",", ":")
         )
 
     await _run_with_server(state, run)
@@ -79,7 +89,7 @@ async def test_first_install(tmp_path):
 @pytest.mark.asyncio
 async def test_second_install_same_version_skips_downloads(tmp_path):
     version = "abcd1234abcd1234"
-    files, contents = _bundle_files(version)
+    files, contents, _tree = _bundle_files(version)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files)
     state.file_contents = contents
@@ -95,42 +105,29 @@ async def test_second_install_same_version_skips_downloads(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_new_version_reuses_unchanged_file(tmp_path):
+async def test_new_version_reuses_unchanged_archive(tmp_path):
     version1 = "1111111111111111"
     version2 = "2222222222222222"
     index = b"<html>v</html>"
     js = b"same-js"
-    logo1 = b"logo-v1"
-    logo2 = b"logo-v2"
-    files1 = [
-        test_server.file_entry("index.html", index),
-        test_server.file_entry("_expo/static/js/web/entry-abc.js", js),
-        test_server.file_entry("assets/logo.png", logo1),
-    ]
-    files2 = [
-        test_server.file_entry("index.html", index),
-        test_server.file_entry("_expo/static/js/web/entry-abc.js", js),
-        test_server.file_entry("assets/logo.png", logo2),
-    ]
-    state = test_server.MobileUiTestServerState()
-    state.file_contents = {
-        (version1, "index.html"): index,
-        (version1, "_expo/static/js/web/entry-abc.js"): js,
-        (version1, "assets/logo.png"): logo1,
-        (version2, "index.html"): index,
-        (version2, "_expo/static/js/web/entry-abc.js"): js,
-        (version2, "assets/logo.png"): logo2,
+    tree = {
+        "index.html": index,
+        "_expo/static/js/web/entry-abc.js": js,
     }
+    files1, contents1 = _bundle_files_for_tree(version1, tree)
+    files2, contents2 = _bundle_files_for_tree(version2, tree)
+    assert files1[0][_FIELD.SHA256] == files2[0][_FIELD.SHA256]
+    state = test_server.MobileUiTestServerState()
+    state.file_contents = {**contents1, **contents2}
 
     async def run(base_url: str):
         store = mobile_ui.MobileUiStore(tmp_path, base_url)
-        state.manifest = test_server.build_manifest(version1, files1)
+        state.manifest = test_server.build_manifest(version1, files1, sequence=10_000)
         await store.install()
-        state.manifest = test_server.build_manifest(version2, files2)
+        state.manifest = test_server.build_manifest(version2, files2, sequence=10_001)
         state.reset_requests()
         await store.install()
-        assert "_expo/static/js/web/entry-abc.js" not in state.file_requests
-        assert "assets/logo.png" in state.file_requests
+        assert constants.ARCHIVE_FILE_NAME not in state.file_requests
 
     await _run_with_server(state, run)
 
@@ -140,20 +137,15 @@ async def test_new_version_reuses_unchanged_file(tmp_path):
 async def test_tampered_file_keeps_previous_version(tmp_path):
     version1 = "aaaaaaaaaaaaaaaa"
     version2 = "bbbbbbbbbbbbbbbb"
-    files1, contents1 = _bundle_files(version1)
-    index2 = b"<html>two</html>"
-    js2 = b"tampered"
-    logo_bytes = contents1[(version1, "assets/logo.png")]
-    files2 = [
-        test_server.file_entry("index.html", index2),
-        test_server.file_entry("_expo/static/js/web/entry-abc.js", js2),
-        test_server.file_entry("assets/logo.png", logo_bytes),
-    ]
+    files1, contents1, _tree1 = _bundle_files(version1)
+    tree2 = {
+        "index.html": b"<html>two</html>",
+        "_expo/static/js/web/entry-abc.js": b"tampered",
+        "assets/logo.png": _bundle_tree()["assets/logo.png"],
+    }
+    files2, contents2 = _bundle_files_for_tree(version2, tree2)
     state = test_server.MobileUiTestServerState()
-    state.file_contents = dict(contents1)
-    state.file_contents[(version2, "index.html")] = index2
-    state.file_contents[(version2, "_expo/static/js/web/entry-abc.js")] = js2
-    state.file_contents[(version2, "assets/logo.png")] = contents1[(version1, "assets/logo.png")]
+    state.file_contents = {**contents1, **contents2}
 
     async def run(base_url: str):
         store = mobile_ui.MobileUiStore(tmp_path, base_url)
@@ -161,10 +153,14 @@ async def test_tampered_file_keeps_previous_version(tmp_path):
         await store.install()
         before = (tmp_path / "current.json").read_text(encoding="utf-8")
         state.manifest = test_server.build_manifest(version2, files2)
-        wrong_js = b"not-the-manifest-hash"
-        state.file_contents[(version2, "_expo/static/js/web/entry-abc.js")] = wrong_js
-        with pytest.raises(errors.FileIntegrityError):
+        state.file_contents[(version2, constants.ARCHIVE_FILE_NAME)] = b"not-a-valid-zip"
+        with pytest.raises(errors.FileIntegrityError) as exc_info:
             await store.install()
+        message = exc_info.value.message
+        assert "expected_size=" in message
+        assert "got_size=" in message
+        assert "expected_sha=" in message
+        assert "got_sha=" in message
         assert (tmp_path / "current.json").read_text(encoding="utf-8") == before
         assert not any(
             path.name.startswith(mobile_ui.constants.TMP_DIR_PREFIX)
@@ -191,7 +187,7 @@ async def test_manifest_404(tmp_path):
 @pytest.mark.asyncio
 async def test_manifest_unreachable_keeps_ready(tmp_path):
     version = "cccccccccccccccc"
-    files, contents = _bundle_files(version)
+    files, contents, _tree = _bundle_files(version)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files)
     state.file_contents = contents
@@ -202,8 +198,8 @@ async def test_manifest_unreachable_keeps_ready(tmp_path):
         state.fail_manifest = True
         await store._run_install()
         status = store.get_status()
-        assert status["state"] == enums.MobileUiState.READY
-        assert status["last_error"] == enums.MobileUiErrorCode.MANIFEST_FETCH_FAILED
+        assert status[_FIELD.STATE] == enums.MobileUiState.READY
+        assert status[_FIELD.LAST_ERROR] == enums.MobileUiErrorCode.MANIFEST_FETCH_FAILED
 
     await _run_with_server(state, run)
 
@@ -211,7 +207,7 @@ async def test_manifest_unreachable_keeps_ready(tmp_path):
 @pytest.mark.asyncio
 async def test_unconfigured_store(tmp_path):
     store = mobile_ui.MobileUiStore(tmp_path, "")
-    assert store.get_status()["state"] == enums.MobileUiState.NOT_CONFIGURED
+    assert store.get_status()[_FIELD.STATE] == enums.MobileUiState.NOT_CONFIGURED
     with pytest.raises(errors.MobileUiNotConfiguredError):
         await store.install()
 
@@ -219,30 +215,24 @@ async def test_unconfigured_store(tmp_path):
 @pytest.mark.asyncio
 async def test_disallowed_update_url_not_configured(tmp_path):
     store = mobile_ui.MobileUiStore(tmp_path, "http://evil.example/embed")
-    assert store.get_status()["state"] == enums.MobileUiState.NOT_CONFIGURED
+    assert store.get_status()[_FIELD.STATE] == enums.MobileUiState.NOT_CONFIGURED
     with pytest.raises(errors.MobileUiNotConfiguredError):
         await store.install()
 
 
 @pytest.mark.asyncio
-async def test_html_response_for_js_rejected(tmp_path):
+async def test_html_response_for_archive_rejected(tmp_path):
     version = "dddddddddddddddd"
-    index = b"<html></html>"
-    files = [
-        test_server.file_entry("index.html", index),
-        test_server.file_entry("bad.js", b"ignored"),
-    ]
+    tree = {"index.html": b"<html></html>"}
+    files, contents = _bundle_files_for_tree(version, tree)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files)
-    state.file_contents = {
-        (version, "index.html"): index,
-        (version, "bad.js"): b"<html>error</html>",
-    }
+    state.file_contents = contents
 
     async def file_handler(request: web.Request) -> web.Response:
         version_name = request.match_info["version"]
         path = request.match_info["path"]
-        if path == "bad.js":
+        if path == constants.ARCHIVE_FILE_NAME:
             return web.Response(body=b"<html>err</html>", content_type="text/html")
         content = state.file_contents.get((version_name, path))
         if content is None:
@@ -252,7 +242,7 @@ async def test_html_response_for_js_rejected(tmp_path):
     async def run(_base_url: str):
         app = web.Application()
         app.router.add_get(
-            f"/{mobile_ui.constants.MANIFEST_FILE_NAME}",
+            f"/{constants.MANIFEST_FILE_NAME}",
             lambda _request: web.json_response(state.manifest),
         )
         app.router.add_get("/{version}/{path:.+}", file_handler)
@@ -268,7 +258,7 @@ async def test_html_response_for_js_rejected(tmp_path):
 @pytest.mark.asyncio
 async def test_start_install_concurrent_single_task(tmp_path):
     version = "eeeeeeeeeeeeeeee"
-    files, contents = _bundle_files(version)
+    files, contents, _tree = _bundle_files(version)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files)
     state.file_contents = contents
@@ -277,11 +267,11 @@ async def test_start_install_concurrent_single_task(tmp_path):
         store = mobile_ui.MobileUiStore(tmp_path, base_url)
         status1 = store.start_install()
         status2 = store.start_install()
-        assert status1["state"] == enums.MobileUiState.INSTALLING
-        assert status2["state"] == enums.MobileUiState.INSTALLING
+        assert status1[_FIELD.STATE] == enums.MobileUiState.INSTALLING
+        assert status2[_FIELD.STATE] == enums.MobileUiState.INSTALLING
         if store._install_task is not None:
             await store._install_task
-        assert store.get_status()["state"] == enums.MobileUiState.READY
+        assert store.get_status()[_FIELD.STATE] == enums.MobileUiState.READY
 
     await _run_with_server(state, run)
 
@@ -298,7 +288,7 @@ async def test_prune_keeps_active_and_previous(tmp_path):
     async def run(base_url: str):
         store = mobile_ui.MobileUiStore(tmp_path, base_url)
         for version in versions:
-            files, contents = _bundle_files(version)
+            files, contents, _tree = _bundle_files(version)
             state.manifest = test_server.build_manifest(version, files)
             for key, value in contents.items():
                 state.file_contents[key] = value
@@ -314,7 +304,7 @@ def test_active_directory_rejects_bad_current_json(tmp_path):
     store = mobile_ui.MobileUiStore(tmp_path, "http://example")
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / mobile_ui.constants.CURRENT_FILE_NAME).write_text(
-        json.dumps({"version": "../x"}), encoding="utf-8"
+        json.dumps({_FIELD.VERSION: "../x"}), encoding="utf-8"
     )
     assert store.active_directory() is None
 
@@ -326,7 +316,7 @@ def test_active_directory_requires_manifest(tmp_path):
     version_dir.mkdir(parents=True)
     (version_dir / "index.html").write_text("x", encoding="utf-8")
     (tmp_path / mobile_ui.constants.CURRENT_FILE_NAME).write_text(
-        json.dumps({"version": version}), encoding="utf-8"
+        json.dumps({_FIELD.VERSION: version}), encoding="utf-8"
     )
     assert store.active_directory() is None
 
@@ -335,8 +325,8 @@ def test_active_directory_requires_manifest(tmp_path):
 async def test_rollback_lower_sequence_rejected(tmp_path):
     version1 = "1111111111111111"
     version2 = "2222222222222222"
-    files1, contents1 = _bundle_files(version1)
-    files2, contents2 = _bundle_files(version2)
+    files1, contents1, _tree1 = _bundle_files(version1)
+    files2, contents2, _tree2 = _bundle_files(version2)
     state = test_server.MobileUiTestServerState()
     state.file_contents = {**contents1, **contents2}
 
@@ -368,8 +358,8 @@ async def test_rollback_lower_sequence_rejected(tmp_path):
 async def test_rollback_equal_sequence_different_version(tmp_path):
     version1 = "aaaaaaaaaaaaaaaa"
     version2 = "bbbbbbbbbbbbbbbb"
-    files1, contents1 = _bundle_files(version1)
-    files2, contents2 = _bundle_files(version2)
+    files1, contents1, _tree1 = _bundle_files(version1)
+    files2, contents2, _tree2 = _bundle_files(version2)
     state = test_server.MobileUiTestServerState()
     state.file_contents = {**contents1, **contents2}
 
@@ -390,7 +380,7 @@ async def test_rollback_equal_sequence_different_version(tmp_path):
 @pytest.mark.asyncio
 async def test_equal_sequence_same_version_skips(tmp_path):
     version = "cccccccccccccccc"
-    files, contents = _bundle_files(version)
+    files, contents, _tree = _bundle_files(version)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files, sequence=300
     )
@@ -410,8 +400,8 @@ async def test_equal_sequence_same_version_skips(tmp_path):
 async def test_higher_sequence_installs(tmp_path):
     version1 = "dddddddddddddddd"
     version2 = "eeeeeeeeeeeeeeee"
-    files1, contents1 = _bundle_files(version1)
-    files2, contents2 = _bundle_files(version2)
+    files1, contents1, _tree1 = _bundle_files(version1)
+    files2, contents2, _tree2 = _bundle_files(version2)
     state = test_server.MobileUiTestServerState()
     state.file_contents = {**contents1, **contents2}
 
@@ -423,7 +413,7 @@ async def test_higher_sequence_installs(tmp_path):
         state.manifest = test_server.build_manifest(version2, files2, sequence=500
         )
         await store.install()
-        assert store.get_status()["installed_version"] == version2
+        assert store.get_status()[_FIELD.INSTALLED_VERSION] == version2
 
     await _run_with_server(state, run)
 
@@ -432,8 +422,8 @@ async def test_higher_sequence_installs(tmp_path):
 async def test_check_for_update_newer_manifest(tmp_path):
     version1 = "ffffffffffffffff"
     version2 = "0000000000000001"
-    files1, contents1 = _bundle_files(version1)
-    files2, contents2 = _bundle_files(version2)
+    files1, contents1, _tree1 = _bundle_files(version1)
+    files2, contents2, _tree2 = _bundle_files(version2)
     state = test_server.MobileUiTestServerState()
     state.file_contents = {**contents1, **contents2}
 
@@ -449,10 +439,10 @@ async def test_check_for_update_newer_manifest(tmp_path):
         )
         state.reset_requests()
         status = await store.check_for_update()
-        assert status["update_available"] is True
-        assert status["latest_version"] == version2
-        assert status["installed_version"] == version1
-        assert status["last_error"] is None
+        assert status[_FIELD.UPDATE_AVAILABLE] is True
+        assert status[_FIELD.LATEST_VERSION] == version2
+        assert status[_FIELD.INSTALLED_VERSION] == version1
+        assert status[_FIELD.LAST_ERROR] is None
         assert state.file_requests == []
         versions_after = list(
             (tmp_path / mobile_ui.constants.VERSION_DIR_NAME).iterdir()
@@ -465,7 +455,7 @@ async def test_check_for_update_newer_manifest(tmp_path):
 @pytest.mark.asyncio
 async def test_check_for_update_same_version(tmp_path):
     version = "1212121212121212"
-    files, contents = _bundle_files(version)
+    files, contents, _tree = _bundle_files(version)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files, sequence=800
     )
@@ -475,8 +465,8 @@ async def test_check_for_update_same_version(tmp_path):
         store = mobile_ui.MobileUiStore(tmp_path, base_url)
         await store.install()
         status = await store.check_for_update()
-        assert status["update_available"] is False
-        assert status["last_error"] is None
+        assert status[_FIELD.UPDATE_AVAILABLE] is False
+        assert status[_FIELD.LAST_ERROR] is None
 
     await _run_with_server(state, run)
 
@@ -484,7 +474,7 @@ async def test_check_for_update_same_version(tmp_path):
 @pytest.mark.asyncio
 async def test_check_unreachable_manifest(tmp_path):
     version = "3434343434343434"
-    files, contents = _bundle_files(version)
+    files, contents, _tree = _bundle_files(version)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files)
     state.file_contents = contents
@@ -494,8 +484,8 @@ async def test_check_unreachable_manifest(tmp_path):
         await store.install()
         state.fail_manifest = True
         status = await store.check_for_update()
-        assert status["state"] == enums.MobileUiState.READY
-        assert status["last_error"] == enums.MobileUiErrorCode.MANIFEST_FETCH_FAILED
+        assert status[_FIELD.STATE] == enums.MobileUiState.READY
+        assert status[_FIELD.LAST_ERROR] == enums.MobileUiErrorCode.MANIFEST_FETCH_FAILED
 
     await _run_with_server(state, run)
 
@@ -503,7 +493,7 @@ async def test_check_unreachable_manifest(tmp_path):
 @pytest.mark.asyncio
 async def test_check_while_install_running(tmp_path):
     version = "7878787878787878"
-    files, contents = _bundle_files(version)
+    files, contents, _tree = _bundle_files(version)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files)
     state.file_contents = contents
@@ -513,7 +503,7 @@ async def test_check_while_install_running(tmp_path):
         store.start_install()
         assert store._install_task is not None
         status = await store.check_for_update()
-        assert status["state"] == enums.MobileUiState.INSTALLING
+        assert status[_FIELD.STATE] == enums.MobileUiState.INSTALLING
         if store._install_task is not None:
             await store._install_task
 
@@ -524,13 +514,13 @@ async def test_check_while_install_running(tmp_path):
 async def test_check_unconfigured(tmp_path):
     store = mobile_ui.MobileUiStore(tmp_path, "")
     status = await store.check_for_update()
-    assert status["state"] == enums.MobileUiState.NOT_CONFIGURED
+    assert status[_FIELD.STATE] == enums.MobileUiState.NOT_CONFIGURED
 
 
 @pytest.mark.asyncio
 async def test_check_not_installed_sets_latest(tmp_path):
     version = "9090909090909090"
-    files, contents = _bundle_files(version)
+    files, contents, _tree = _bundle_files(version)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files, sequence=1000)
     state.file_contents = contents
@@ -538,8 +528,8 @@ async def test_check_not_installed_sets_latest(tmp_path):
     async def run(base_url: str):
         store = mobile_ui.MobileUiStore(tmp_path, base_url)
         status = await store.check_for_update()
-        assert status["state"] == enums.MobileUiState.NOT_INSTALLED
-        assert status["latest_version"] == version
+        assert status[_FIELD.STATE] == enums.MobileUiState.NOT_INSTALLED
+        assert status[_FIELD.LATEST_VERSION] == version
 
     await _run_with_server(state, run)
 
@@ -549,8 +539,8 @@ async def test_check_not_installed_sets_latest(tmp_path):
 async def test_schema1_installed_does_not_block_install(tmp_path):
     version_old = "efefefefefefefef"
     version_new = "1212121212131212"
-    files_old, contents_old = _bundle_files(version_old)
-    files_new, contents_new = _bundle_files(version_new)
+    files_old, contents_old, _tree_old = _bundle_files(version_old)
+    files_new, contents_new, _tree_new = _bundle_files(version_new)
     state = test_server.MobileUiTestServerState()
     state.file_contents = {**contents_old, **contents_new}
 
@@ -562,9 +552,9 @@ async def test_schema1_installed_does_not_block_install(tmp_path):
         active = store.active_directory()
         assert active is not None
         schema1 = {
-            "schema": 1,
-            "version": version_old,
-            "files": files_old,
+            _FIELD.SCHEMA: 1,
+            _FIELD.VERSION: version_old,
+            _FIELD.FILES: files_old,
             "signature": "x",
         }
         (active / mobile_ui.constants.INSTALLED_MANIFEST_FILE_NAME).write_text(
@@ -573,7 +563,105 @@ async def test_schema1_installed_does_not_block_install(tmp_path):
         state.manifest = test_server.build_manifest(version_new, files_new, sequence=1200
         )
         await store.install()
-        assert store.get_status()["installed_version"] == version_new
+        assert store.get_status()[_FIELD.INSTALLED_VERSION] == version_new
+
+    await _run_with_server(state, run)
+
+
+@pytest.mark.asyncio
+async def test_schema2_installed_manifest_peek_blocks_rollback(tmp_path):
+    version_old = "abababababababab"
+    version_new = "bcbcbcbcbcbcbcbc"
+    files_old, contents_old, _tree_old = _bundle_files(version_old)
+    files_new, contents_new, _tree_new = _bundle_files(version_new)
+    state = test_server.MobileUiTestServerState()
+    state.file_contents = {**contents_old, **contents_new}
+
+    async def run(base_url: str):
+        store = mobile_ui.MobileUiStore(tmp_path, base_url)
+        state.manifest = test_server.build_manifest(version_old, files_old, sequence=12_000)
+        await store.install()
+        active = store.active_directory()
+        assert active is not None
+        schema2_manifest = {
+            _FIELD.SCHEMA: 2,
+            _FIELD.SEQUENCE: 12_000,
+            _FIELD.VERSION: version_old,
+            _FIELD.FILES: [
+                {
+                    _FIELD.PATH: "index.html",
+                    _FIELD.SHA256: "a" * 64,
+                    _FIELD.SIZE: 1,
+                },
+            ],
+        }
+        (active / constants.INSTALLED_MANIFEST_FILE_NAME).write_text(
+            json.dumps(schema2_manifest),
+            encoding="utf-8",
+        )
+        state.manifest = test_server.build_manifest(version_new, files_new, sequence=11_999)
+        with pytest.raises(errors.ManifestRollbackError):
+            await store.install()
+
+    await _run_with_server(state, run)
+
+
+@pytest.mark.asyncio
+async def test_schema2_installed_manifest_peek_allows_newer_install(tmp_path):
+    version_old = "cacacacacacacaca"
+    version_new = "dcdcdcdcdcdcdcdc"
+    files_old, contents_old, _tree_old = _bundle_files(version_old)
+    files_new, contents_new, _tree_new = _bundle_files(version_new)
+    state = test_server.MobileUiTestServerState()
+    state.file_contents = {**contents_old, **contents_new}
+
+    async def run(base_url: str):
+        store = mobile_ui.MobileUiStore(tmp_path, base_url)
+        state.manifest = test_server.build_manifest(version_old, files_old, sequence=13_000)
+        await store.install()
+        active = store.active_directory()
+        assert active is not None
+        schema2_manifest = {
+            _FIELD.SCHEMA: 2,
+            _FIELD.SEQUENCE: 13_000,
+            _FIELD.VERSION: version_old,
+            _FIELD.FILES: [
+                {
+                    _FIELD.PATH: "index.html",
+                    _FIELD.SHA256: "b" * 64,
+                    _FIELD.SIZE: 1,
+                },
+            ],
+        }
+        (active / constants.INSTALLED_MANIFEST_FILE_NAME).write_text(
+            json.dumps(schema2_manifest),
+            encoding="utf-8",
+        )
+        state.manifest = test_server.build_manifest(version_new, files_new, sequence=13_001)
+        await store.install()
+        assert store.get_status()[_FIELD.INSTALLED_VERSION] == version_new
+
+    await _run_with_server(state, run)
+
+
+@pytest.mark.asyncio
+async def test_zip_without_index_html_fails_validation(tmp_path):
+    version = "e1e1e1e1e1e1e1e1"
+    tree = {"only.js": b"console.log(1)"}
+    files, contents = _bundle_files_for_tree(version, tree)
+    state = test_server.MobileUiTestServerState()
+    state.manifest = test_server.build_manifest(version, files)
+    state.file_contents = contents
+
+    async def run(base_url: str):
+        store = mobile_ui.MobileUiStore(tmp_path, base_url)
+        with pytest.raises(errors.MobileUiInstallError, match="failed validation"):
+            await store.install()
+        assert not any(
+            path.name.startswith(constants.TMP_DIR_PREFIX)
+            for path in tmp_path.iterdir()
+            if path.is_dir()
+        )
 
     await _run_with_server(state, run)
 
@@ -593,7 +681,7 @@ def test_build_file_download_url_keeps_at_sign_encoded():
 
 
 @pytest.mark.asyncio
-async def test_install_succeeds_when_server_redirects_unencoded_at(tmp_path):
+async def test_install_extracts_paths_with_at_sign(tmp_path):
     version = "a1a1a1a1a1a1a1a1"
     index = b"<html>mobile</html>"
     font = b"font-bytes"
@@ -601,71 +689,116 @@ async def test_install_succeeds_when_server_redirects_unencoded_at(tmp_path):
         "assets/__node_modules/@expo-google-fonts/dm-mono/"
         "400Regular/DMMono_400Regular.ttf"
     )
-    files = [
-        test_server.file_entry("index.html", index),
-        test_server.file_entry(font_path, font),
-    ]
+    tree = {"index.html": index, font_path: font}
+    files, contents = _bundle_files_for_tree(version, tree)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files)
-    state.file_contents = {
-        (version, "index.html"): index,
-        (version, font_path): font,
+    state.file_contents = contents
+
+    async def run(base_url: str):
+        store = mobile_ui.MobileUiStore(tmp_path, base_url)
+        await store.install()
+        status = store.get_status()
+        assert status[_FIELD.STATE] == enums.MobileUiState.READY
+        active = store.active_directory()
+        assert active is not None
+        assert (active / font_path).read_bytes() == font
+
+    await _run_with_server(state, run)
+
+
+@pytest.mark.asyncio
+async def test_promote_replace_access_denied_uses_copytree_fallback(tmp_path):
+    version = "cccccccccccccccc"
+    files, contents, tree = _bundle_files(version)
+    state = test_server.MobileUiTestServerState()
+    state.manifest = test_server.build_manifest(version, files)
+    state.file_contents = contents
+
+    original_replace = os_module.replace
+
+    def promote_replace_fails(src, dst):
+        source = pathlib.Path(src)
+        destination = pathlib.Path(dst)
+        if (
+            source.name.startswith(constants.TMP_DIR_PREFIX)
+            and destination.parent.name == constants.VERSION_DIR_NAME
+        ):
+            raise PermissionError(13, "Permission denied")
+        return original_replace(src, dst)
+
+    async def run(base_url: str):
+        store = mobile_ui.MobileUiStore(tmp_path, base_url)
+        with mock.patch(
+            "tentacles.Services.Interfaces.node_api_interface.mobile_ui.store.os.replace",
+            side_effect=promote_replace_fails,
+        ):
+            with mock.patch(
+                "tentacles.Services.Interfaces.node_api_interface.mobile_ui.store.asyncio.sleep",
+                new=mock.AsyncMock(),
+            ):
+                await store.install()
+        status = store.get_status()
+        assert status[_FIELD.STATE] == enums.MobileUiState.READY
+        assert status[_FIELD.INSTALLED_VERSION] == version
+        active = store.active_directory()
+        assert active is not None
+        assert (active / "index.html").read_bytes() == tree["index.html"]
+
+    await _run_with_server(state, run)
+
+
+@pytest.mark.asyncio
+async def test_failed_update_keeps_prior_version_ready_with_last_error(tmp_path):
+    version1 = "dddddddddddddddd"
+    version2 = "eeeeeeeeeeeeeeee"
+    files1, contents1, _tree1 = _bundle_files(version1)
+    tree2 = {
+        "index.html": b"<html>two</html>",
+        "_expo/static/js/web/entry-abc.js": b"console.log(2);",
+        "assets/logo.png": _bundle_tree()["assets/logo.png"],
     }
+    files2, contents2 = _bundle_files_for_tree(version2, tree2)
+    state = test_server.MobileUiTestServerState()
+    state.file_contents = {**contents1, **contents2}
 
-    async def file_handler(request: web.Request) -> web.Response:
-        raw_path = request.rel_url.raw_path
-        if "@" in raw_path:
-            raise web.HTTPTemporaryRedirect(location=raw_path.replace("@", "%40"))
-        version_name = request.match_info["version"]
-        path = request.match_info["path"]
-        content = state.file_contents.get((version_name, path))
-        if content is None:
-            raise web.HTTPNotFound()
-        content_type = "text/html" if path.endswith(".html") else "font/ttf"
-        return web.Response(body=content, content_type=content_type)
+    async def fail_promote(tmp_dir, version_dir):
+        raise errors.MobileUiInstallError("promote blocked for test")
 
-    async def run(_base_url: str):
-        app = web.Application()
-        app.router.add_get(
-            f"/{mobile_ui.constants.MANIFEST_FILE_NAME}",
-            lambda _request: web.json_response(state.manifest),
-        )
-        app.router.add_get("/{version}/{path:.+}", file_handler)
-        async with TestServer(app) as server:
-            url = str(server.make_url("")).rstrip("/")
-            store = mobile_ui.MobileUiStore(tmp_path, url)
-            await store.install()
-            status = store.get_status()
-            assert status["state"] == enums.MobileUiState.READY
-            assert status["installed_version"] == version
-            active = store.active_directory()
-            assert active is not None
-            assert (active / font_path).read_bytes() == font
+    async def run(base_url: str):
+        store = mobile_ui.MobileUiStore(tmp_path, base_url)
+        state.manifest = test_server.build_manifest(version1, files1, sequence=20_000)
+        await store.install()
+        state.manifest = test_server.build_manifest(version2, files2, sequence=20_001)
+        with mock.patch(
+            "tentacles.Services.Interfaces.node_api_interface.mobile_ui.store._promote_tmp_dir",
+            side_effect=fail_promote,
+        ):
+            with pytest.raises(errors.MobileUiInstallError):
+                await store.install()
+        status = store.get_status()
+        assert status[_FIELD.STATE] == enums.MobileUiState.READY
+        assert status[_FIELD.LAST_ERROR] == enums.MobileUiErrorCode.INSTALL_FAILED
+        assert status[_FIELD.INSTALLED_VERSION] == version1
 
-    await run("")
+    await _run_with_server(state, run)
 
 
 @pytest.mark.asyncio
 async def test_download_error_message_includes_path_and_cause(tmp_path):
     version = "b2b2b2b2b2b2b2b2"
-    index = b"<html>mobile</html>"
-    missing_path = "assets/missing-chunk.js"
-    files = [
-        test_server.file_entry("index.html", index),
-        test_server.file_entry(missing_path, b"placeholder"),
-    ]
+    tree = {"index.html": b"<html>mobile</html>"}
+    files, _contents = _bundle_files_for_tree(version, tree)
     state = test_server.MobileUiTestServerState()
     state.manifest = test_server.build_manifest(version, files)
-    state.file_contents = {
-        (version, "index.html"): index,
-    }
+    state.file_contents = {}
 
     async def run(base_url: str):
         store = mobile_ui.MobileUiStore(tmp_path, base_url)
         with pytest.raises(errors.FileDownloadError) as exc_info:
             await store.install()
         message = exc_info.value.message
-        assert f"path={missing_path}" in message
+        assert f"path={constants.ARCHIVE_FILE_NAME}" in message
         assert "cause=ClientResponseError" in message
 
     await _run_with_server(state, run)

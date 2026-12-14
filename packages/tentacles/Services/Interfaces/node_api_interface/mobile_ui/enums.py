@@ -33,3 +33,27 @@ class MobileUiErrorCode(enum.StrEnum):
     INTEGRITY_CHECK_FAILED = "integrity_check_failed"
     INSTALL_FAILED = "install_failed"
     ROLLBACK_REJECTED = "rollback_rejected"
+
+
+class MobileUiJsonField(enum.StrEnum):
+    SCHEMA = "schema"
+    SEQUENCE = "sequence"
+    VERSION = "version"
+    FILES = "files"
+    PATH = "path"
+    SHA256 = "sha256"
+    SIZE = "size"
+    STATE = "state"
+    INSTALLED_VERSION = "installed_version"
+    LATEST_VERSION = "latest_version"
+    UPDATE_AVAILABLE = "update_available"
+    LAST_ERROR = "last_error"
+
+
+MANIFEST_FILE_ENTRY_KEYS = frozenset(
+    {
+        MobileUiJsonField.PATH,
+        MobileUiJsonField.SHA256,
+        MobileUiJsonField.SIZE,
+    }
+)

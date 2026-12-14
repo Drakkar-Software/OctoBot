@@ -157,8 +157,11 @@ class NodeApiInterface(services_interfaces.AbstractInterface):
             allow_methods=["*"],
             allow_headers=["*"],
         )
+        self.logger.info("Node API thread: CORS middleware added")
         config = uvicorn.Config(self.app, host=host, port=port, log_level="info")
+        self.logger.info("Node API thread: uvicorn Config created")
         self.server = uvicorn.Server(config)
+        self.logger.info("Node API thread: uvicorn Server created")
         self._serve_finished = threading.Event()
         # Do not call sync webbrowser.open on this thread before serve(); lifespan schedules a daemon open.
         try:

@@ -162,3 +162,13 @@ export function shouldPollMobileUi(
 ): boolean {
   return status?.state === "installing"
 }
+
+export function isMobileUiDownloadBusy(
+  view: MobileUiView,
+  isInstallRequestPending: boolean,
+): boolean {
+  if (view.kind === "installing") {
+    return true
+  }
+  return view.kind === "install" && isInstallRequestPending
+}

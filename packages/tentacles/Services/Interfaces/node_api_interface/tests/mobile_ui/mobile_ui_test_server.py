@@ -17,25 +17,52 @@
 import asyncio
 import base64
 import hashlib
+import io
 import json
 import mimetypes
 import os
 import pathlib
+import zipfile
 
 import aiohttp.web as web
 
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
+import tentacles.Services.Interfaces.node_api_interface.mobile_ui.enums as enums
 
 DEFAULT_TEST_SEQUENCE = 1_700_000_000
 _next_test_sequence = DEFAULT_TEST_SEQUENCE
 
 
 def file_entry(path: str, content: bytes) -> dict:
+    field = enums.MobileUiJsonField
     return {
-        "path": path,
-        "sha256": hashlib.sha256(content).hexdigest(),
-        "size": len(content),
+        field.PATH: path,
+        field.SHA256: hashlib.sha256(content).hexdigest(),
+        field.SIZE: len(content),
     }
+
+
+def build_bundle_zip(tree_files: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for relative_path in sorted(tree_files.keys()):
+            archive.writestr(relative_path, tree_files[relative_path])
+    return buffer.getvalue()
+
+
+def pack_bundle_manifest_files(tree_files: dict[str, bytes]) -> list[dict]:
+    zip_bytes = build_bundle_zip(tree_files)
+    return [file_entry(constants.ARCHIVE_FILE_NAME, zip_bytes)]
+
+
+def bundle_download_contents(
+    version: str,
+    tree_files: dict[str, bytes],
+) -> tuple[list[dict], dict[tuple[str, str], bytes]]:
+    zip_bytes = build_bundle_zip(tree_files)
+    files = [file_entry(constants.ARCHIVE_FILE_NAME, zip_bytes)]
+    contents = {(version, constants.ARCHIVE_FILE_NAME): zip_bytes}
+    return files, contents
 
 
 def build_manifest(
@@ -48,11 +75,12 @@ def build_manifest(
     if sequence is None:
         sequence = _next_test_sequence
         _next_test_sequence += 1
+    field = enums.MobileUiJsonField
     return {
-        "schema": constants.MANIFEST_SCHEMA,
-        "sequence": sequence,
-        "version": version,
-        "files": files,
+        field.SCHEMA: constants.MANIFEST_SCHEMA,
+        field.SEQUENCE: sequence,
+        field.VERSION: version,
+        field.FILES: files,
     }
 
 
@@ -117,15 +145,20 @@ def materialize_bucket(
     root: pathlib.Path,
     manifest: dict,
     files: dict[str, bytes],
+    *,
+    bundle_zip: bytes | None = None,
 ) -> None:
     root.mkdir(parents=True, exist_ok=True)
     manifest_path = root / constants.MANIFEST_FILE_NAME
     manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-    version = manifest["version"]
+    version = manifest[enums.MobileUiJsonField.VERSION]
     for relative_path, content in files.items():
         target = root / version / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
+    if bundle_zip is not None:
+        archive_path = root / version / constants.ARCHIVE_FILE_NAME
+        archive_path.write_bytes(bundle_zip)
 
 
 def materialize_golden_bucket(root: pathlib.Path) -> dict:
@@ -133,7 +166,8 @@ def materialize_golden_bucket(root: pathlib.Path) -> dict:
     decoded_files: dict[str, bytes] = {}
     for relative_path, content_b64 in golden["files"].items():
         decoded_files[relative_path] = base64.b64decode(content_b64)
-    materialize_bucket(root, golden["manifest"], decoded_files)
+    bundle_zip = base64.b64decode(golden["bundleZipBase64"])
+    materialize_bucket(root, golden["manifest"], decoded_files, bundle_zip=bundle_zip)
     return golden
 
 

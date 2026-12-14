@@ -24,34 +24,39 @@ from fastapi.testclient import TestClient
 
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui as mobile_ui
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
+import tentacles.Services.Interfaces.node_api_interface.mobile_ui.enums as enums
+
+from . import mobile_ui_test_server as test_server
 
 
 def _write_installed_bundle(root, version: str, files: dict[str, bytes]) -> None:
     version_dir = root / constants.VERSION_DIR_NAME / version
     version_dir.mkdir(parents=True, exist_ok=True)
-    manifest_files = []
     for relative_path, content in files.items():
         target = version_dir / relative_path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content)
-        manifest_files.append(
-            {
-                "path": relative_path,
-                "sha256": hashlib.sha256(content).hexdigest(),
-                "size": len(content),
-            }
-        )
+    zip_bytes = test_server.build_bundle_zip(files)
+    field = enums.MobileUiJsonField
+    manifest_files = [
+        {
+            field.PATH: constants.ARCHIVE_FILE_NAME,
+            field.SHA256: hashlib.sha256(zip_bytes).hexdigest(),
+            field.SIZE: len(zip_bytes),
+        }
+    ]
     manifest = {
-        "schema": constants.MANIFEST_SCHEMA,
-        "version": version,
-        "files": manifest_files,
-        "signature": "test",
+        field.SCHEMA: constants.MANIFEST_SCHEMA,
+        field.SEQUENCE: 1,
+        field.VERSION: version,
+        field.FILES: manifest_files,
     }
+    (version_dir / constants.ARCHIVE_FILE_NAME).write_bytes(zip_bytes)
     (version_dir / constants.INSTALLED_MANIFEST_FILE_NAME).write_text(
         json.dumps(manifest), encoding="utf-8"
     )
     (root / constants.CURRENT_FILE_NAME).write_text(
-        json.dumps({"version": version}), encoding="utf-8"
+        json.dumps({enums.MobileUiJsonField.VERSION: version}), encoding="utf-8"
     )
 
 
@@ -167,6 +172,6 @@ def test_hot_swap_current_json(mobile_app, tmp_path, bundle_files):
     files2 = {"index.html": b"<html>v2</html>"}
     _write_installed_bundle(tmp_path, version2, files2)
     (tmp_path / constants.CURRENT_FILE_NAME).write_text(
-        json.dumps({"version": version2}), encoding="utf-8"
+        json.dumps({enums.MobileUiJsonField.VERSION: version2}), encoding="utf-8"
     )
     assert "v2" in client.get("/mobile").text

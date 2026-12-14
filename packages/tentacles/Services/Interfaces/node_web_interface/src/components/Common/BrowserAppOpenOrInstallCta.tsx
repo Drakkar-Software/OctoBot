@@ -1,7 +1,11 @@
 import { Button } from "@/components/ui/button"
 import useAuth from "@/hooks/useAuth"
 import { useMobileUi } from "@/hooks/useMobileUi"
-import { getMobileUiView } from "@/lib/mobile-ui"
+import {
+  getMobileUiView,
+  isMobileUiDownloadBusy,
+  mobileUiErrorMessage,
+} from "@/lib/mobile-ui"
 
 const DEFAULT_READY_LABEL = "Open browser app"
 
@@ -15,7 +19,13 @@ export function BrowserAppOpenOrInstallCta({
   readyLabel = DEFAULT_READY_LABEL,
 }: BrowserAppOpenOrInstallCtaProps) {
   const { user } = useAuth()
-  const { install, isInstallRequestPending, isLoading, status } = useMobileUi()
+  const {
+    install,
+    isInstallRequestPending,
+    installRequestFailed,
+    isLoading,
+    status,
+  } = useMobileUi()
   const isAdmin = user?.is_superuser === true
   const view = getMobileUiView(status, isAdmin)
 
@@ -31,11 +41,11 @@ export function BrowserAppOpenOrInstallCta({
     return null
   }
 
-  const showDownloading =
-    view.kind === "installing" ||
-    (view.kind === "install" && isInstallRequestPending)
+  const installFailedMessage = installRequestFailed
+    ? mobileUiErrorMessage("install_failed")
+    : null
 
-  if (showDownloading) {
+  if (isMobileUiDownloadBusy(view, isInstallRequestPending)) {
     return (
       <div className="flex flex-col items-start gap-2">
         <Button type="button" size="sm" disabled>
@@ -49,25 +59,32 @@ export function BrowserAppOpenOrInstallCta({
   }
 
   if (view.kind === "install") {
+    const errorMessage = view.error ?? installFailedMessage
     return (
       <div className="flex flex-col items-start gap-2">
         <Button type="button" size="sm" onClick={install}>
           Download
         </Button>
-        {view.error ? (
-          <p className="text-sm text-destructive">{view.error}</p>
+        {errorMessage ? (
+          <p className="text-sm text-destructive">{errorMessage}</p>
         ) : null}
       </div>
     )
   }
 
   if (view.kind === "ready") {
+    const errorMessage = view.error ?? installFailedMessage
     return (
-      <Button type="button" size="sm" asChild>
-        <a href={openHref} target="_blank" rel="noopener noreferrer">
-          {readyLabel}
-        </a>
-      </Button>
+      <div className="flex flex-col items-start gap-2">
+        <Button type="button" size="sm" asChild>
+          <a href={openHref} target="_blank" rel="noopener noreferrer">
+            {readyLabel}
+          </a>
+        </Button>
+        {errorMessage ? (
+          <p className="text-sm text-destructive">{errorMessage}</p>
+        ) : null}
+      </div>
     )
   }
 

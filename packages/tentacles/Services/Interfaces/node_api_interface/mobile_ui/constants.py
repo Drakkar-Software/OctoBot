@@ -17,7 +17,8 @@
 import octobot_commons.constants as commons_constants
 
 MANIFEST_FILE_NAME = "mobile-update.json"
-MANIFEST_SCHEMA = 2
+MANIFEST_SCHEMA = 3
+ARCHIVE_FILE_NAME = "bundle.zip"
 MIN_SEQUENCE = 1
 MAX_SEQUENCE = 2**53 - 1
 MAX_FILES = 2000
@@ -35,6 +36,9 @@ VERSION_DIR_NAME = "versions"
 CURRENT_FILE_NAME = "current.json"
 INSTALLED_MANIFEST_FILE_NAME = "manifest.json"
 TMP_DIR_PREFIX = "tmp-"
+
+PROMOTE_REPLACE_MAX_ATTEMPTS = 5
+PROMOTE_RETRY_DELAY_SECONDS = 0.05
 
 DEFAULT_ROOT_DIR_RELATIVE = f"{commons_constants.USER_FOLDER}/mobile_ui"
 
@@ -60,6 +64,7 @@ CONTENT_TYPE_BY_EXTENSION = {
     ".ttf": "font/ttf",
     ".otf": "font/otf",
     ".wasm": "application/wasm",
+    ".zip": "application/zip",
 }
 
 CACHE_IMMUTABLE_PREFIXES = ("_expo/static/", "assets/")

@@ -28,6 +28,21 @@ import tentacles.Services.Interfaces.node_api_interface.mobile_ui as mobile_ui
 
 from .mobile_ui import mobile_ui_test_server as test_server
 
+_FIELD = mobile_ui.MobileUiJsonField
+
+
+def _bundle_for_version(
+    version: str,
+    tree: dict[str, bytes] | None = None,
+) -> tuple[list[dict], dict[tuple[str, str], bytes]]:
+    if tree is None:
+        tree = {
+            "index.html": b"<html></html>",
+            "_expo/static/js/web/entry-abc.js": b"js",
+            "assets/logo.png": b"png",
+        }
+    return test_server.bundle_download_contents(version, tree)
+
 
 @pytest.fixture()
 def configured_store(tmp_path):
@@ -55,7 +70,7 @@ class TestMobileUiRoutesAuth:
     def test_tenant_can_get_status(self, tenant_client, mobile_ui_unit_app):
         response = tenant_client.get("/api/v1/mobile-ui/status")
         assert response.status_code == 200, response.text
-        assert response.json()["state"] == "not_installed"
+        assert response.json()[_FIELD.STATE] == "not_installed"
 
     def test_tenant_install_forbidden(self, tenant_client, mobile_ui_unit_app):
         response = tenant_client.post("/api/v1/mobile-ui/install")
@@ -74,21 +89,10 @@ class TestMobileUiRoutesInstall:
     def test_admin_install_eventually_ready(self, admin_client, configured_store):
         store = configured_store
         version = "abcd1234abcd1234"
-        index = b"<html></html>"
-        js = b"js"
-        logo = b"png"
-        files = [
-            test_server.file_entry("index.html", index),
-            test_server.file_entry("_expo/static/js/web/entry-abc.js", js),
-            test_server.file_entry("assets/logo.png", logo),
-        ]
+        files, contents = _bundle_for_version(version)
         state = test_server.MobileUiTestServerState()
         state.manifest = test_server.build_manifest(version, files)
-        state.file_contents = {
-            (version, "index.html"): index,
-            (version, "_expo/static/js/web/entry-abc.js"): js,
-            (version, "assets/logo.png"): logo,
-        }
+        state.file_contents = contents
 
         async def _run():
             async with TestServer(test_server.build_application(state)) as server:
@@ -99,7 +103,7 @@ class TestMobileUiRoutesInstall:
                 deadline = time.time() + 10
                 while time.time() < deadline:
                     status = admin_client.get("/api/v1/mobile-ui/status").json()
-                    if status["state"] == "ready":
+                    if status[_FIELD.STATE] == "ready":
                         return
                     await asyncio.sleep(0.05)
                 raise AssertionError("install did not reach ready state")
@@ -115,40 +119,27 @@ class TestMobileUiRoutesCheck:
         store = configured_store
         version1 = "abcd1234abcd1234"
         version2 = "beefbeefbeefbeef"
-        index = b"<html></html>"
-        js = b"js"
-        logo = b"png"
-        files = [
-            test_server.file_entry("index.html", index),
-            test_server.file_entry("_expo/static/js/web/entry-abc.js", js),
-            test_server.file_entry("assets/logo.png", logo),
-        ]
+        files1, contents1 = _bundle_for_version(version1)
+        files2, contents2 = _bundle_for_version(version2)
         state = test_server.MobileUiTestServerState()
-        state.file_contents = {
-            (version1, "index.html"): index,
-            (version1, "_expo/static/js/web/entry-abc.js"): js,
-            (version1, "assets/logo.png"): logo,
-            (version2, "index.html"): index,
-            (version2, "_expo/static/js/web/entry-abc.js"): js,
-            (version2, "assets/logo.png"): logo,
-        }
+        state.file_contents = {**contents1, **contents2}
 
         async def _run():
             async with TestServer(test_server.build_application(state)) as server:
                 store.update_base_url = str(server.make_url("")).rstrip("/")
                 admin_client.app.state.mobile_ui_store = store
-                state.manifest = test_server.build_manifest(version1, files, sequence=100
+                state.manifest = test_server.build_manifest(version1, files1, sequence=100
                 )
                 install_resp = admin_client.post("/api/v1/mobile-ui/install")
                 assert install_resp.status_code == 202, install_resp.text
                 deadline = time.time() + 10
                 while time.time() < deadline:
-                    if admin_client.get("/api/v1/mobile-ui/status").json()["state"] == "ready":
+                    if admin_client.get("/api/v1/mobile-ui/status").json()[_FIELD.STATE] == "ready":
                         break
                     await asyncio.sleep(0.05)
                 else:
                     raise AssertionError("install did not reach ready state")
-                state.manifest = test_server.build_manifest(version2, files, sequence=200
+                state.manifest = test_server.build_manifest(version2, files2, sequence=200
                 )
                 state.reset_requests()
                 response = await asyncio.to_thread(
@@ -156,9 +147,9 @@ class TestMobileUiRoutesCheck:
                 )
                 assert response.status_code == 200, response.text
                 body = response.json()
-                assert body["update_available"] is True
-                assert body["latest_version"] == version2
-                assert body["installed_version"] == version1
+                assert body[_FIELD.UPDATE_AVAILABLE] is True
+                assert body[_FIELD.LATEST_VERSION] == version2
+                assert body[_FIELD.INSTALLED_VERSION] == version1
                 assert state.file_requests == []
 
         asyncio.run(_run())
@@ -167,52 +158,39 @@ class TestMobileUiRoutesCheck:
         unit_app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "")
         response = admin_client.post("/api/v1/mobile-ui/check")
         assert response.status_code == 200
-        assert response.json()["state"] == "not_configured"
+        assert response.json()[_FIELD.STATE] == "not_configured"
 
     def test_admin_check_rollback(self, admin_client, configured_store):
         store = configured_store
         version1 = "cccccccccccccccc"
         version2 = "dddddddddddddddd"
-        index = b"<html></html>"
-        js = b"js"
-        logo = b"png"
-        files = [
-            test_server.file_entry("index.html", index),
-            test_server.file_entry("_expo/static/js/web/entry-abc.js", js),
-            test_server.file_entry("assets/logo.png", logo),
-        ]
+        files1, contents1 = _bundle_for_version(version1)
+        files2, contents2 = _bundle_for_version(version2)
         state = test_server.MobileUiTestServerState()
-        state.file_contents = {
-            (version1, "index.html"): index,
-            (version1, "_expo/static/js/web/entry-abc.js"): js,
-            (version1, "assets/logo.png"): logo,
-            (version2, "index.html"): index,
-            (version2, "_expo/static/js/web/entry-abc.js"): js,
-            (version2, "assets/logo.png"): logo,
-        }
+        state.file_contents = {**contents1, **contents2}
 
         async def _run():
             async with TestServer(test_server.build_application(state)) as server:
                 store.update_base_url = str(server.make_url("")).rstrip("/")
                 admin_client.app.state.mobile_ui_store = store
-                state.manifest = test_server.build_manifest(version1, files, sequence=300
+                state.manifest = test_server.build_manifest(version1, files1, sequence=300
                 )
                 install_resp = admin_client.post("/api/v1/mobile-ui/install")
                 assert install_resp.status_code == 202, install_resp.text
                 deadline = time.time() + 10
                 while time.time() < deadline:
-                    if admin_client.get("/api/v1/mobile-ui/status").json()["state"] == "ready":
+                    if admin_client.get("/api/v1/mobile-ui/status").json()[_FIELD.STATE] == "ready":
                         break
                     await asyncio.sleep(0.05)
                 else:
                     raise AssertionError("install did not reach ready state")
-                state.manifest = test_server.build_manifest(version2, files, sequence=50
+                state.manifest = test_server.build_manifest(version2, files2, sequence=50
                 )
                 response = await asyncio.to_thread(
                     admin_client.post, "/api/v1/mobile-ui/check"
                 )
                 assert response.status_code == 200, response.text
-                assert response.json()["last_error"] == "rollback_rejected"
+                assert response.json()[_FIELD.LAST_ERROR] == "rollback_rejected"
 
         asyncio.run(_run())
 
@@ -222,13 +200,13 @@ class TestMobileUiUnconfigured:
         unit_app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "")
         response = admin_client.get("/api/v1/mobile-ui/status")
         assert response.status_code == 200
-        assert response.json()["state"] == "not_configured"
+        assert response.json()[_FIELD.STATE] == "not_configured"
 
     def test_unconfigured_install_returns_not_configured(self, admin_client, unit_app, tmp_path):
         unit_app.state.mobile_ui_store = mobile_ui.MobileUiStore(tmp_path, "")
         response = admin_client.post("/api/v1/mobile-ui/install")
         assert response.status_code == 202
-        assert response.json()["state"] == "not_configured"
+        assert response.json()[_FIELD.STATE] == "not_configured"
 
 
 class TestCreateAppMobileRoutes:
@@ -257,7 +235,7 @@ class TestMobileUiFirstRunRoutes:
         client.app.state.mobile_ui_store = configured_store
         response = client.get("/api/v1/mobile-ui/first-run/status")
         assert response.status_code == 200, response.text
-        assert response.json()["state"] == "not_installed"
+        assert response.json()[_FIELD.STATE] == "not_installed"
 
     def test_first_run_install_without_auth_unconfigured_node(
         self, client, unconfigured_auth, configured_store
@@ -278,7 +256,7 @@ class TestMobileUiFirstRunRoutes:
         assert install_resp.status_code == 409, install_resp.text
         assert install_resp.json()["detail"] == node_setup_gate.NODE_ALREADY_CONFIGURED_DETAIL
         assert configured_store._install_task is None
-        assert configured_store.get_status()["state"] == "not_installed"
+        assert configured_store.get_status()[_FIELD.STATE] == "not_installed"
 
     def test_first_run_install_trust_missing_returns_not_configured(
         self, client, unconfigured_auth, tmp_path
@@ -287,32 +265,21 @@ class TestMobileUiFirstRunRoutes:
         client.app.state.mobile_ui_store = store
         response = client.post("/api/v1/mobile-ui/first-run/install")
         assert response.status_code == 202, response.text
-        assert response.json()["state"] == "not_configured"
+        assert response.json()[_FIELD.STATE] == "not_configured"
         assert store._install_task is None
         status_resp = client.get("/api/v1/mobile-ui/first-run/status")
         assert status_resp.status_code == 200, status_resp.text
-        assert status_resp.json()["state"] == "not_configured"
+        assert status_resp.json()[_FIELD.STATE] == "not_configured"
 
     def test_first_run_concurrent_install_single_task(
         self, client, unconfigured_auth, configured_store
     ):
         store = configured_store
         version = "abcd1234abcd1234"
-        index = b"<html></html>"
-        js = b"js"
-        logo = b"png"
-        files = [
-            test_server.file_entry("index.html", index),
-            test_server.file_entry("_expo/static/js/web/entry-abc.js", js),
-            test_server.file_entry("assets/logo.png", logo),
-        ]
+        files, contents = _bundle_for_version(version)
         state = test_server.MobileUiTestServerState()
         state.manifest = test_server.build_manifest(version, files)
-        state.file_contents = {
-            (version, "index.html"): index,
-            (version, "_expo/static/js/web/entry-abc.js"): js,
-            (version, "assets/logo.png"): logo,
-        }
+        state.file_contents = contents
 
         async def _run():
             async with TestServer(test_server.build_application(state)) as server:
@@ -322,8 +289,8 @@ class TestMobileUiFirstRunRoutes:
                 second = client.post("/api/v1/mobile-ui/first-run/install")
                 assert first.status_code == 202
                 assert second.status_code == 202
-                assert first.json()["state"] == "installing"
-                assert second.json()["state"] == "installing"
+                assert first.json()[_FIELD.STATE] == "installing"
+                assert second.json()[_FIELD.STATE] == "installing"
 
         asyncio.run(_run())
 
@@ -334,21 +301,15 @@ class TestMobileUiFirstRunRoutes:
         wallets_before = list(mock_auth.list_wallets.return_value)
         mobile_ui.add_mobile_ui_routes(unit_app)
         version = "abcd1234abcd1234"
-        index = b"<html>mobile</html>"
-        js = b"js"
-        logo = b"png"
-        files = [
-            test_server.file_entry("index.html", index),
-            test_server.file_entry("_expo/static/js/web/entry-abc.js", js),
-            test_server.file_entry("assets/logo.png", logo),
-        ]
+        tree = {
+            "index.html": b"<html>mobile</html>",
+            "_expo/static/js/web/entry-abc.js": b"js",
+            "assets/logo.png": b"png",
+        }
+        files, contents = _bundle_for_version(version, tree)
         state = test_server.MobileUiTestServerState()
         state.manifest_delay_seconds = 0.4
-        state.file_contents = {
-            (version, "index.html"): index,
-            (version, "_expo/static/js/web/entry-abc.js"): js,
-            (version, "assets/logo.png"): logo,
-        }
+        state.file_contents = contents
         state.manifest = test_server.build_manifest(version, files)
 
         async def _run():
@@ -387,7 +348,7 @@ class TestMobileUiFirstRunRoutes:
                     deadline = time.time() + 15
                     while time.time() < deadline:
                         admin_status = admin_client.get("/api/v1/mobile-ui/status")
-                        if admin_status.json()["state"] == "ready":
+                        if admin_status.json()[_FIELD.STATE] == "ready":
                             break
                         await asyncio.sleep(0.05)
                     else:

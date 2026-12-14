@@ -18,25 +18,31 @@ import pytest
 
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui as mobile_ui
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
+import tentacles.Services.Interfaces.node_api_interface.mobile_ui.enums as enums
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui.errors as errors
 
 from . import mobile_ui_test_server as test_server
 
 DEFAULT_SEQUENCE = test_server.DEFAULT_TEST_SEQUENCE
+_FIELD = enums.MobileUiJsonField
 
 
 def _valid_files():
     return [
-        {"path": "index.html", "sha256": "a" * 64, "size": 10},
+        {
+            _FIELD.PATH: constants.ARCHIVE_FILE_NAME,
+            _FIELD.SHA256: "a" * 64,
+            _FIELD.SIZE: 100,
+        },
     ]
 
 
 def _base_raw(version: str = "abcd1234", sequence: int = DEFAULT_SEQUENCE) -> dict:
     return {
-        "schema": constants.MANIFEST_SCHEMA,
-        "sequence": sequence,
-        "version": version,
-        "files": _valid_files(),
+        _FIELD.SCHEMA: constants.MANIFEST_SCHEMA,
+        _FIELD.SEQUENCE: sequence,
+        _FIELD.VERSION: version,
+        _FIELD.FILES: _valid_files(),
     }
 
 
@@ -63,11 +69,11 @@ class TestValidateRelativePath:
 
 class TestParseAndValidate:
     def test_valid_manifest(self):
-        version = "abcd1234"
+        version = "abcd1234abcd1234"
         raw = _base_raw(version)
         manifest = mobile_ui.parse_and_validate(raw)
-        assert manifest["version"] == version
-        assert manifest["sequence"] == DEFAULT_SEQUENCE
+        assert manifest[_FIELD.VERSION] == version
+        assert manifest[_FIELD.SEQUENCE] == DEFAULT_SEQUENCE
 
     def test_ignores_extra_signature_field(self):
         raw = _base_raw()
@@ -77,7 +83,13 @@ class TestParseAndValidate:
 
     def test_wrong_schema(self):
         raw = _base_raw()
-        raw["schema"] = 1
+        raw[_FIELD.SCHEMA] = 1
+        with pytest.raises(errors.ManifestInvalidError):
+            mobile_ui.parse_and_validate(raw)
+
+    def test_schema2_rejected(self):
+        raw = _base_raw()
+        raw[_FIELD.SCHEMA] = 2
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
@@ -86,45 +98,36 @@ class TestParseAndValidate:
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
-    def test_missing_index_html(self):
+    def test_wrong_files_length(self):
         raw = _base_raw()
-        raw["files"] = [{"path": "other.html", "sha256": "a" * 64, "size": 1}]
+        raw[_FIELD.FILES] = [
+            {_FIELD.PATH: constants.ARCHIVE_FILE_NAME, _FIELD.SHA256: "a" * 64, _FIELD.SIZE: 1},
+            {_FIELD.PATH: "other.zip", _FIELD.SHA256: "b" * 64, _FIELD.SIZE: 1},
+        ]
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
-    def test_duplicate_paths(self):
+    def test_wrong_archive_name(self):
         raw = _base_raw()
-        raw["files"] = [
-            {"path": "index.html", "sha256": "a" * 64, "size": 1},
-            {"path": "Index.html", "sha256": "b" * 64, "size": 1},
-        ]
+        raw[_FIELD.FILES] = [{_FIELD.PATH: "other.zip", _FIELD.SHA256: "a" * 64, _FIELD.SIZE: 1}]
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
     def test_bad_sha256(self):
         raw = _base_raw()
-        raw["files"] = [{"path": "index.html", "sha256": "ZZ" * 32, "size": 1}]
-        with pytest.raises(errors.ManifestInvalidError):
-            mobile_ui.parse_and_validate(raw)
-
-    def test_over_max_files(self):
-        files = [
-            {"path": f"file{i}.txt", "sha256": "a" * 64, "size": 0}
-            for i in range(constants.MAX_FILES)
+        raw[_FIELD.FILES] = [
+            {_FIELD.PATH: constants.ARCHIVE_FILE_NAME, _FIELD.SHA256: "ZZ" * 32, _FIELD.SIZE: 1},
         ]
-        files.append({"path": "index.html", "sha256": "b" * 64, "size": 0})
-        raw = _base_raw()
-        raw["files"] = files
         with pytest.raises(errors.ManifestInvalidError):
             mobile_ui.parse_and_validate(raw)
 
     def test_over_total_bytes(self):
         raw = _base_raw()
-        raw["files"] = [
+        raw[_FIELD.FILES] = [
             {
-                "path": "index.html",
-                "sha256": "a" * 64,
-                "size": constants.MAX_TOTAL_BYTES + 1,
+                _FIELD.PATH: constants.ARCHIVE_FILE_NAME,
+                _FIELD.SHA256: "a" * 64,
+                _FIELD.SIZE: constants.MAX_TOTAL_BYTES + 1,
             },
         ]
         with pytest.raises(errors.ManifestInvalidError):
@@ -146,12 +149,28 @@ class TestParseAndValidate:
     def test_invalid_sequence_rejected(self, sequence_value):
         raw = _base_raw()
         if sequence_value is None:
-            del raw["sequence"]
+            del raw[_FIELD.SEQUENCE]
         else:
-            raw["sequence"] = sequence_value
+            raw[_FIELD.SEQUENCE] = sequence_value
         with pytest.raises(Exception) as exc_info:
             mobile_ui.parse_and_validate(raw)
         assert exc_info.value.code == "manifest_invalid"
+
+
+class TestPeekInstalledIdentity:
+    def test_returns_sequence_and_version(self):
+        identity = mobile_ui.peek_installed_identity(
+            {
+                _FIELD.SCHEMA: 2,
+                _FIELD.SEQUENCE: 42,
+                _FIELD.VERSION: "abcd1234abcd1234",
+                _FIELD.FILES: [],
+            }
+        )
+        assert identity == {_FIELD.SEQUENCE: 42, _FIELD.VERSION: "abcd1234abcd1234"}
+
+    def test_invalid_returns_none(self):
+        assert mobile_ui.peek_installed_identity({_FIELD.SCHEMA: 1}) is None
 
 
 class TestIsAllowedUpdateBaseUrl:
