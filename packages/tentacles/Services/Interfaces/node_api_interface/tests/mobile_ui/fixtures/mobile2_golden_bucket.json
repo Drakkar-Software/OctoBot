@@ -1,35 +1,21 @@
 {
-  "comment": "Schema 2 unsigned manifest fixture. Regenerate only if the manifest format changes.",
+  "comment": "Schema 3 archive manifest. Regenerate with node scripts/mobile-ui/__tests__/regen-golden.mjs; copy to OctoBot mobile2_golden_bucket.json.",
   "files": {
     "index.html": "PGh0bWw+aGk8L2h0bWw+",
     "_expo/static/js/web/entry-abc.js": "Y29uc29sZS5sb2coMSk=",
     "assets/a.txt": "YQ==",
     "assets/node_modules/@scope/pkg/a b.txt": "c2NvcGVk"
   },
+  "bundleZipBase64": "UEsDBBQAAAAIAAAAIVBo/gFDEAAAAA4AAAAgAAAAX2V4cG8vc3RhdGljL2pzL3dlYi9lbnRyeS1hYmMuanNLzs8rzs9J1cvJT9cw1AQAUEsDBBQAAAAIAAAAIVBDvrfoAwAAAAEAAAAMAAAAYXNzZXRzL2EudHh0SwQAUEsDBBQAAAAIAAAAIVD3ZgeHCAAAAAYAAAAmAAAAYXNzZXRzL25vZGVfbW9kdWxlcy9Ac2NvcGUvcGtnL2EgYi50eHQrTs4vSE0BAFBLAwQUAAAACAAAACFQkN1etQ0AAAAPAAAACgAAAGluZGV4Lmh0bWyzySjJzbHLyLTRBzMAUEsBAhQAFAAAAAgAAAAhUGj+AUMQAAAADgAAACAAAAAAAAAAAAAAAAAAAAAAAF9leHBvL3N0YXRpYy9qcy93ZWIvZW50cnktYWJjLmpzUEsBAhQAFAAAAAgAAAAhUEO+t+gDAAAAAQAAAAwAAAAAAAAAAAAAAAAATgAAAGFzc2V0cy9hLnR4dFBLAQIUABQAAAAIAAAAIVD3ZgeHCAAAAAYAAAAmAAAAAAAAAAAAAAAAAHsAAABhc3NldHMvbm9kZV9tb2R1bGVzL0BzY29wZS9wa2cvYSBiLnR4dFBLAQIUABQAAAAIAAAAIVCQ3V61DQAAAA8AAAAKAAAAAAAAAAAAAAAAAMcAAABpbmRleC5odG1sUEsFBgAAAAAEAAQAFAEAAPwAAAAAAA==",
   "manifest": {
-    "schema": 2,
+    "schema": 3,
     "sequence": 1700000000,
     "version": "da0ed8ac17b04632",
     "files": [
       {
-        "path": "_expo/static/js/web/entry-abc.js",
-        "sha256": "0a286891c11c056e1ab5bfc25bf5d6b2f5b06d38eac10944f678fd8a2e70c393",
-        "size": 14
-      },
-      {
-        "path": "assets/a.txt",
-        "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
-        "size": 1
-      },
-      {
-        "path": "assets/node_modules/@scope/pkg/a b.txt",
-        "sha256": "abc3d82314f3edc1385fc7b9b0b092c801b9db30cefdc11fe04ee4be9685cd6d",
-        "size": 6
-      },
-      {
-        "path": "index.html",
-        "sha256": "beb6d42e2e372ff35ff73af2a4bd53d0e440f07180b89ea67136a92c8f80a8ba",
-        "size": 15
+        "path": "bundle.zip",
+        "sha256": "be17e4f8d05b1f76b022c63ffaf20aa39e12138eb35119ae52a189c7d18dbf92",
+        "size": 550
       }
     ]
   }

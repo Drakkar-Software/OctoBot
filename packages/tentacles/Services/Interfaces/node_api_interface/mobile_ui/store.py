@@ -15,6 +15,7 @@
 #  License along with OctoBot. If not, see <https://www.gnu.org/licenses/>.
 
 import asyncio
+import errno
 import hashlib
 import json
 import os
@@ -31,11 +32,13 @@ import octobot_commons.logging as commons_logging
 import yarl
 
 try:
+    import tentacles.Services.Interfaces.node_api_interface.mobile_ui.archive as archive_module
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.enums as enums
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.errors as errors
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.manifest as manifest_module
 except ImportError:
+    import mobile_ui.archive as archive_module  # type: ignore[no-redef]
     import mobile_ui.constants as constants  # type: ignore[no-redef]
     import mobile_ui.enums as enums  # type: ignore[no-redef]
     import mobile_ui.errors as errors  # type: ignore[no-redef]
@@ -81,6 +84,53 @@ def _format_download_cause(exc: BaseException) -> str:
 
 def _default_root_dir() -> pathlib.Path:
     return pathlib.Path(constants.DEFAULT_ROOT_DIR_RELATIVE)
+
+
+def _is_access_denied_os_error(exc: BaseException) -> bool:
+    if isinstance(exc, PermissionError):
+        return True
+    if isinstance(exc, OSError) and exc.errno in (errno.EACCES, errno.EPERM):
+        return True
+    return False
+
+
+async def _promote_tmp_dir(tmp_dir: pathlib.Path, version_dir: pathlib.Path) -> None:
+    if version_dir.exists():
+        shutil.rmtree(version_dir)
+
+    last_error: BaseException | None = None
+    for attempt in range(1, constants.PROMOTE_REPLACE_MAX_ATTEMPTS + 1):
+        try:
+            os.replace(tmp_dir, version_dir)
+            return
+        except OSError as exc:
+            if not _is_access_denied_os_error(exc):
+                raise errors.MobileUiInstallError(
+                    f"mobile UI promote failed: {exc}"
+                ) from exc
+            last_error = exc
+            if attempt < constants.PROMOTE_REPLACE_MAX_ATTEMPTS:
+                await asyncio.sleep(constants.PROMOTE_RETRY_DELAY_SECONDS * attempt)
+
+    _logger.info(
+        "Mobile UI promote: os.replace failed after retries; copying tree path=%s",
+        version_dir,
+    )
+    try:
+        shutil.copytree(tmp_dir, version_dir)
+    except OSError as copy_exc:
+        shutil.rmtree(version_dir, ignore_errors=True)
+        raise errors.MobileUiInstallError(
+            f"mobile UI promote failed: {copy_exc}"
+        ) from copy_exc
+
+    try:
+        shutil.rmtree(tmp_dir)
+    except OSError as cleanup_exc:
+        _logger.warning(
+            "Mobile UI promote: failed to remove temp dir after copy: %s",
+            cleanup_exc,
+        )
 
 
 def is_allowed_update_base_url(url: str) -> bool:
@@ -140,7 +190,7 @@ class MobileUiStore:
             raw = json.loads(current_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return None
-        version = raw.get("version")
+        version = raw.get(enums.MobileUiJsonField.VERSION)
         if not isinstance(version, str):
             return None
         if not _VERSION_RE.fullmatch(version):
@@ -166,7 +216,7 @@ class MobileUiStore:
             return None
         return version_dir
 
-    def _installed_manifest(self) -> manifest_module.Manifest | None:
+    def _read_installed_manifest_raw(self) -> dict | None:
         active_dir = self.active_directory()
         if active_dir is None:
             return None
@@ -175,10 +225,24 @@ class MobileUiStore:
             raw = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return None
+        if not isinstance(raw, dict):
+            return None
+        return raw
+
+    def _installed_manifest(self) -> manifest_module.Manifest | None:
+        raw = self._read_installed_manifest_raw()
+        if raw is None:
+            return None
         try:
             return manifest_module.parse_and_validate(raw)
         except errors.MobileUiError:
             return None
+
+    def _installed_identity(self) -> manifest_module.InstalledIdentity | None:
+        raw = self._read_installed_manifest_raw()
+        if raw is None:
+            return None
+        return manifest_module.peek_installed_identity(raw)
 
     def get_status(self) -> MobileUiStatus:
         if not self._is_configured():
@@ -220,12 +284,13 @@ class MobileUiStore:
             and self.latest_version != installed_version
         )
 
+        field = enums.MobileUiJsonField
         return {
-            "state": state,
-            "installed_version": installed_version,
-            "latest_version": self.latest_version,
-            "update_available": update_available,
-            "last_error": self.last_error,
+            field.STATE: state,
+            field.INSTALLED_VERSION: installed_version,
+            field.LATEST_VERSION: self.latest_version,
+            field.UPDATE_AVAILABLE: update_available,
+            field.LAST_ERROR: self.last_error,
         }
 
     def start_install(self) -> MobileUiStatus:
@@ -251,6 +316,11 @@ class MobileUiStore:
                 _logger.warning("Mobile UI install refused rollback: %s", err.message)
             elif not isinstance(err, errors.MobileUiNotConfiguredError):
                 _logger.info("Mobile UI install failed: %s", err.message)
+                if err.__cause__ is not None:
+                    _logger.warning(
+                        "Mobile UI install failed cause: %s",
+                        _format_download_cause(err.__cause__),
+                    )
         except Exception as err:
             self.last_error = enums.MobileUiErrorCode.INSTALL_FAILED
             _logger.exception(err, True, f"Unexpected mobile UI install error: {err}")
@@ -258,12 +328,13 @@ class MobileUiStore:
             self._install_task = None
 
     def _assert_not_rollback(self, parsed: manifest_module.Manifest) -> None:
-        installed = self._installed_manifest()
+        installed = self._installed_identity()
         if installed is None:
             return
-        if parsed["sequence"] < installed["sequence"] or (
-            parsed["sequence"] == installed["sequence"]
-            and parsed["version"] != installed["version"]
+        field = enums.MobileUiJsonField
+        if parsed[field.SEQUENCE] < installed[field.SEQUENCE] or (
+            parsed[field.SEQUENCE] == installed[field.SEQUENCE]
+            and parsed[field.VERSION] != installed[field.VERSION]
         ):
             self.last_error = enums.MobileUiErrorCode.ROLLBACK_REJECTED
             raise errors.ManifestRollbackError(
@@ -322,8 +393,9 @@ class MobileUiStore:
             _logger.exception(err, True, f"Unexpected mobile UI update check error: {err}")
             return self.get_status()
 
-        self.latest_version = parsed["version"]
-        self.latest_sequence = parsed["sequence"]
+        field = enums.MobileUiJsonField
+        self.latest_version = parsed[field.VERSION]
+        self.latest_sequence = parsed[field.SEQUENCE]
         self.last_error = None
         return self.get_status()
 
@@ -335,20 +407,27 @@ class MobileUiStore:
         self._versions_dir().mkdir(parents=True, exist_ok=True)
 
         parsed = await self._fetch_validated_manifest()
+        field = enums.MobileUiJsonField
+        _logger.info(
+            "Mobile UI install: manifest validated version=%s sequence=%s base_url=%s",
+            parsed[field.VERSION],
+            parsed[field.SEQUENCE],
+            self.update_base_url,
+        )
 
-        self.latest_version = parsed["version"]
-        self.latest_sequence = parsed["sequence"]
+        self.latest_version = parsed[field.VERSION]
+        self.latest_sequence = parsed[field.SEQUENCE]
         installed_version = self._read_installed_version()
         previous_version: str | None = None
         if self.active_directory() is not None and installed_version is not None:
             previous_version = installed_version
         if (
-            installed_version == parsed["version"]
+            installed_version == parsed[field.VERSION]
             and self.active_directory() is not None
         ):
             _logger.info(
                 "Mobile UI already at version %s; skipping download",
-                parsed["version"],
+                parsed[field.VERSION],
             )
             self.last_error = None
             return
@@ -366,15 +445,13 @@ class MobileUiStore:
             if not self._version_dir_is_valid(tmp_dir):
                 raise errors.MobileUiInstallError("downloaded bundle failed validation")
 
-            version_dir = self._version_dir(parsed["version"])
-            if version_dir.exists():
-                shutil.rmtree(version_dir)
-            os.replace(tmp_dir, version_dir)
+            version_dir = self._version_dir(parsed[field.VERSION])
+            await _promote_tmp_dir(tmp_dir, version_dir)
 
-            self._write_current_json({"version": parsed["version"]})
+            self._write_current_json({field.VERSION: parsed[field.VERSION]})
             self.last_error = None
-            _logger.info("Mobile UI installed version %s", parsed["version"])
-            self._prune_old_versions(parsed["version"], previous_version)
+            _logger.info("Mobile UI installed version %s", parsed[field.VERSION])
+            self._prune_old_versions(parsed[field.VERSION], previous_version)
         except errors.MobileUiError as exc:
             self.last_error = exc.code
             if tmp_dir.exists():
@@ -384,6 +461,11 @@ class MobileUiStore:
             self.last_error = enums.MobileUiErrorCode.INSTALL_FAILED
             if tmp_dir.exists():
                 shutil.rmtree(tmp_dir, ignore_errors=True)
+            _logger.exception(
+                exc,
+                True,
+                f"Mobile UI install failed during apply: {exc}",
+            )
             raise errors.MobileUiInstallError("mobile UI install failed") from exc
 
     def _write_current_json(self, payload: dict) -> None:
@@ -401,23 +483,33 @@ class MobileUiStore:
         tmp_dir: pathlib.Path,
     ) -> None:
         reuse_sha_by_path: dict[str, str] = {}
+        field = enums.MobileUiJsonField
         if installed_manifest is not None:
-            for file_entry in installed_manifest["files"]:
-                reuse_sha_by_path[file_entry["path"]] = file_entry["sha256"]
+            for file_entry in installed_manifest[field.FILES]:
+                reuse_sha_by_path[file_entry[field.PATH]] = file_entry[field.SHA256]
 
         file_timeout = aiohttp.ClientTimeout(
             total=constants.FILE_DOWNLOAD_TIMEOUT_SECONDS,
             connect=constants.CONNECT_TIMEOUT_SECONDS,
         )
         async with aiohttp.ClientSession(timeout=file_timeout) as session:
-            for file_entry in parsed["files"]:
+            for file_entry in parsed[field.FILES]:
                 await self._fetch_file(
                     session,
-                    parsed["version"],
+                    parsed[field.VERSION],
                     file_entry,
                     tmp_dir,
                     reuse_sha_by_path,
                 )
+                _logger.info(
+                    "Mobile UI install: downloaded path=%s size=%s",
+                    file_entry[field.PATH],
+                    file_entry[field.SIZE],
+                )
+
+        archive_path = tmp_dir / constants.ARCHIVE_FILE_NAME
+        archive_module.extract_bundle_zip(archive_path, tmp_dir)
+        _logger.info("Mobile UI install: bundle extracted to temp dir")
 
     async def _fetch_file(
         self,
@@ -427,15 +519,16 @@ class MobileUiStore:
         tmp_dir: pathlib.Path,
         reuse_sha_by_path: dict[str, str],
     ) -> None:
-        relative_path = file_entry["path"]
+        field = enums.MobileUiJsonField
+        relative_path = file_entry[field.PATH]
         manifest_module.validate_relative_path(relative_path)
         destination = (tmp_dir / relative_path).resolve()
         if not destination.is_relative_to(tmp_dir.resolve()):
             raise errors.MobileUiInstallError("refusing to write outside temporary directory")
         destination.parent.mkdir(parents=True, exist_ok=True)
 
-        expected_sha = file_entry["sha256"]
-        expected_size = file_entry["size"]
+        expected_sha = file_entry[field.SHA256]
+        expected_size = file_entry[field.SIZE]
         installed_dir = self.active_directory()
         if (
             installed_dir is not None
@@ -454,8 +547,11 @@ class MobileUiStore:
                         size += len(chunk)
                         digest.update(chunk)
                 if size != expected_size or digest.hexdigest() != expected_sha:
+                    got_sha = digest.hexdigest()
                     raise errors.FileIntegrityError(
-                        f"reused file failed integrity check path={relative_path}"
+                        "reused file failed integrity check "
+                        f"path={relative_path} expected_size={expected_size} "
+                        f"got_size={size} expected_sha={expected_sha} got_sha={got_sha}"
                     )
                 return
 
@@ -494,8 +590,11 @@ class MobileUiStore:
             ) from exc
 
         if size != expected_size or digest.hexdigest() != expected_sha:
+            got_sha = digest.hexdigest()
             raise errors.FileIntegrityError(
-                f"downloaded file failed integrity check path={relative_path}"
+                "downloaded file failed integrity check "
+                f"path={relative_path} expected_size={expected_size} got_size={size} "
+                f"expected_sha={expected_sha} got_sha={got_sha}"
             )
 
     def _prune_old_versions(

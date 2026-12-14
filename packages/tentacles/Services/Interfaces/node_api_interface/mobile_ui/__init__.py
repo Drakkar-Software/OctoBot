@@ -18,10 +18,12 @@ try:
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.enums as enums
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.errors as errors
+    import tentacles.Services.Interfaces.node_api_interface.mobile_ui.archive as archive
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.manifest as manifest
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.store as store
     import tentacles.Services.Interfaces.node_api_interface.mobile_ui.serving as serving
 except ImportError:
+    from . import archive  # type: ignore[no-redef]
     from . import constants  # type: ignore[no-redef]
     from . import enums  # type: ignore[no-redef]
     from . import errors  # type: ignore[no-redef]
@@ -40,11 +42,15 @@ ManifestRollbackError = errors.ManifestRollbackError
 
 MobileUiState = enums.MobileUiState
 MobileUiErrorCode = enums.MobileUiErrorCode
+MobileUiJsonField = enums.MobileUiJsonField
+MANIFEST_FILE_ENTRY_KEYS = enums.MANIFEST_FILE_ENTRY_KEYS
 
 Manifest = manifest.Manifest
 ManifestFile = manifest.ManifestFile
 parse_and_validate = manifest.parse_and_validate
+peek_installed_identity = manifest.peek_installed_identity
 validate_relative_path = manifest.validate_relative_path
+extract_bundle_zip = archive.extract_bundle_zip
 is_allowed_update_base_url = store.is_allowed_update_base_url
 build_file_download_url = store.build_file_download_url
 

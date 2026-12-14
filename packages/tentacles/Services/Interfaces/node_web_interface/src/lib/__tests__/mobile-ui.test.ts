@@ -7,6 +7,7 @@ import {
   buildMobileUiUrl,
   getMobileUiHeaderAction,
   getMobileUiView,
+  isMobileUiDownloadBusy,
   isMobileUiUpToDate,
   MOBILE_UI_DESCRIPTION,
   MOBILE_UI_HEADER_LABEL_GET,
@@ -229,6 +230,38 @@ describe("shouldPollMobileUi", () => {
     expect(shouldPollMobileUi(undefined)).toBe(false)
     expect(shouldPollMobileUi(baseStatus({ state: "ready" }))).toBe(false)
     expect(shouldPollMobileUi(baseStatus({ state: "installing" }))).toBe(true)
+  })
+})
+
+describe("isMobileUiDownloadBusy", () => {
+  it("is true while installing", () => {
+    expect(
+      isMobileUiDownloadBusy(getMobileUiView(baseStatus({ state: "installing" }), true), false),
+    ).toBe(true)
+  })
+
+  it("is true for initial install while POST is pending", () => {
+    expect(
+      isMobileUiDownloadBusy(getMobileUiView(baseStatus({ state: "not_installed" }), true), true),
+    ).toBe(true)
+  })
+
+  it("is false for ready even when POST is still pending", () => {
+    expect(
+      isMobileUiDownloadBusy(
+        getMobileUiView(
+          baseStatus({ state: "ready", installed_version: "1.0.0" }),
+          true,
+        ),
+        true,
+      ),
+    ).toBe(false)
+  })
+
+  it("is false for install view without pending POST", () => {
+    expect(
+      isMobileUiDownloadBusy(getMobileUiView(baseStatus({ state: "not_installed" }), true), false),
+    ).toBe(false)
   })
 })
 
