@@ -330,7 +330,7 @@ class TinyDBAdaptor(abstract_document_database_adaptor.AbstractDocumentDatabaseA
             return self.database.close()
         except AttributeError:
             # when self.database didn't open properly
-            pass
+            return None
         except TypeError as err:
             commons_logging.get_logger(str(self)).exception(
                 err,
@@ -338,3 +338,4 @@ class TinyDBAdaptor(abstract_document_database_adaptor.AbstractDocumentDatabaseA
                 f"Error when writing database, this is probably due to a script that "
                 f"is saving a non json-serializable value: {err}",
             )
+            return None

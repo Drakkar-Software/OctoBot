@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, StrictFloat, StrictInt
+from pydantic import BaseModel, ConfigDict, StrictFloat, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional, Union
 from octobot_protocol.models.active_order_swap_strategy_type import ActiveOrderSwapStrategyType
 from typing import Optional, Set
@@ -29,7 +29,7 @@ class ActiveOrderSwapStrategy(BaseModel):
     ActiveOrderSwapStrategy
     """ # noqa: E501
     type: ActiveOrderSwapStrategyType
-    trigger_price_configuration: Optional[Dict[str, Any]] = None
+    trigger_price_configuration: Optional[StrictStr] = None
     timeout: Optional[Union[StrictFloat, StrictInt]] = None
     __properties: ClassVar[List[str]] = ["type", "trigger_price_configuration", "timeout"]
 

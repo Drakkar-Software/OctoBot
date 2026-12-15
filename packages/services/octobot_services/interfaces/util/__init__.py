@@ -78,6 +78,7 @@ from octobot_services.interfaces.util.profitability import (
 )
 from octobot_services.interfaces.util.web import (
     open_in_background_browser,
+    schedule_open_in_background_browser,
 )
 
 __all__ = [
@@ -122,4 +123,5 @@ __all__ = [
     "close_positions",
     "async_close_positions",
     "open_in_background_browser",
+    "schedule_open_in_background_browser",
 ]

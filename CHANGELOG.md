@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 *It is strongly advised to perform an update of your tentacles after updating OctoBot. (start.py tentacles --install --all)*
 
+## [3.0.0] - 2026-12-16
+Official release of OctoBot 3.0.0
+
+### Added
+- [OctoBot Desktop App] Add the new OctoBot Desktop App: the integrated version of the new OctoBot interface, to make it easier to setup and use.
+- [Strategies] OctoBot cloud strategies are now available in the strategies explorer of the new OctoBot interface.
+- [New OctoBot UI] Now supports DCA strategies on top of grids & baskets
+- [CoinRabbit] Support the CoinRabbit exchange
+### Updated
+- [AI Strategies] Use GPT 6 Luna by default
+- [Dependencies] Remove multiple dependencies to limit supply chain attacks surface (which is why the binary is smaller)
+### Fixed
+- [Node] Fixed many issues related to order parsing, portfolio synchronization and automation steps retry attempts
+- [Baskets] Fixed issues when counting available funds when funds are locked in orders
+- [Node] Support Telegram commands
+- [Node] Fix automation display name lost after restart. Thanks to @Kodezy
+
 ## [3.0.0-beta3] - 2026-09-28
 ### Added
 - [Node Interface] Much more help and guidance to connect to the web & app interfaces

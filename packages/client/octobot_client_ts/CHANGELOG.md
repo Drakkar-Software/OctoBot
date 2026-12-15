@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.2
+
+- **New: standalone setup init (`node-api/setup.js`)** — `initStandaloneSetup(node, input,
+  options?)`, `initStandaloneSetupUrl(node)`, `InitStandaloneSetupError` (with `httpStatus`),
+  and `InitStandaloneSetupInput` / `InitStandaloneSetupSuccess` types on
+  `@drakkar.software/octobot-client/node-api`. Posts to `POST /api/v1/setup/init` with
+  `node_type: 'standalone'`; HTTP 409 is surfaced as `InitStandaloneSetupError` with
+  `httpStatus: 409`. Injectable `fetch` and `AbortSignal` for tests and hosts. Moved from
+  mobile2 so node setup HTTP lives in the client only.
+
 ## 0.8.0
 
 - **New: `describeProposedAction(configuration)` (`protocol/proposalSummary.js`)** —

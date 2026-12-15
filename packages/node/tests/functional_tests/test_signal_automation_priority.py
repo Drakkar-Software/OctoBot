@@ -28,7 +28,7 @@ _GRID_AUTOMATION_CONFIGURATION_ID = "d4e5f6a7-b8c9-4012-d345-6789abcdef01"
 
 @pytest.mark.asyncio
 class TestSignalAutomationPriorityEndToEnd:
-    async def test_list_of_signal_scripts_buy_then_cancel(self, temp_dbos_scheduler):
+    async def test_list_of_signal_scripts_buy_then_cancel(self, tmp_path, temp_dbos_scheduler):
         # 1. Set up mocks (community auth, tickers/OHLCV, sync providers, node crypto keys)
         patched_fetch_tickers = price_mocks_module.tickers_repository_fetch_tickers_btc_usdc_close_override(
             lambda: grid_sim_util.FIXED_BTC_USDC_CLOSE,
@@ -77,88 +77,85 @@ class TestSignalAutomationPriorityEndToEnd:
                     ),
                 ),
             ),
-            mock.patch(
-                "octobot_sync.sync.collection_providers.StrategyProvider.instance",
-                return_value=mock.Mock(
-                    get_item=mock.Mock(
-                        return_value=grid_sim_util.seeded_grid_strategy_for_functional_wallet(
-                            stored_strategy_id=grid_sim_util.SIMULATOR_GRID_DEFAULT_STRATEGY_ID,
-                        ),
-                    ),
-                ),
-            ),
             mock.patch.object(octobot_node_config.settings, "TASKS_SERVER_RSA_PRIVATE_KEY", None),
             mock.patch.object(octobot_node_config.settings, "TASKS_SERVER_ECDSA_PRIVATE_KEY", None),
         ):
-            # 2. Seed account and create grid automation via automation_create user action
-            workflow_common_module.seed_empty_account_trading_state(user_id, _GRID_ACCOUNT_ID)
-            parent_automation_id = _GRID_AUTOMATION_CONFIGURATION_ID
-            await asyncio.wait_for(
-                workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                    temp_dbos_scheduler,
-                    create_user_action,
-                    user_id,
-                ),
-                timeout=_T_ENQUEUE_SECONDS,
-            )
-            await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
+            with workflow_common_module.use_seeded_functional_strategy_provider(
+                base_folder=tmp_path / "functional-strategies",
                 user_id=user_id,
-                user_action_id=create_user_action.id,
-                expected_workflow_id=None,
-            )
-
-            # 3. Wait for grid baseline (exactly one trade, open orders present)
-            await workflow_common_module.wait_for_latest_automation_exchange_elements_until(
-                temp_dbos_scheduler,
-                parent_automation_id,
-                lambda elements: grid_sim_util.is_simulator_grid_baseline_exactly_one_trade(
-                    *workflow_common_module.buy_sell_trade_counts_from_exchange_elements(elements),
+                strategies=grid_sim_util.seeded_grid_strategy_for_functional_wallet(
+                    stored_strategy_id=grid_sim_util.SIMULATOR_GRID_DEFAULT_STRATEGY_ID,
                 ),
-                _T_GRID_SECONDS,
-                "simulator grid baseline",
-                user_id=user_id,
-                account_id=_GRID_ACCOUNT_ID,
-                require_account_trading_open_orders=True,
-            )
-
-            # 4. Send automation_signal user action with two signal scripts (buy + cancel)
-            signal_user_action = workflow_common_module.build_actions_signal_user_action(
-                automation_id=parent_automation_id,
-                user_action_id="ua-signal-priority-functional",
-                signal_payload=[
-                    {"signal": "SYMBOL=BTC/USDC\nSIGNAL=buy\nVOLUME=0.00001"},
-                    {"signal": "SYMBOL=BTC/USDC\nSIGNAL=cancel"},
-                ],
-            )
-            try:
+            ):
+                # 2. Seed account and create grid automation via automation_create user action
+                workflow_common_module.seed_empty_account_trading_state(user_id, _GRID_ACCOUNT_ID)
+                parent_automation_id = _GRID_AUTOMATION_CONFIGURATION_ID
                 await asyncio.wait_for(
                     workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
                         temp_dbos_scheduler,
-                        signal_user_action,
+                        create_user_action,
                         user_id,
                     ),
-                    timeout=_T_SIGNAL_SECONDS,
+                    timeout=_T_ENQUEUE_SECONDS,
                 )
-            except TimeoutError as exc:
-                raise AssertionError("execute_user_action signal actions timed out") from exc
+                await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
+                    user_id=user_id,
+                    user_action_id=create_user_action.id,
+                    expected_workflow_id=None,
+                )
 
-            # 5. Assert user action completed
-            await user_action_assertions_module.assert_user_action_selector_completed_automation_signal(
-                user_id=user_id,
-                user_action_id=signal_user_action.id,
-            )
+                # 3. Wait for grid baseline (exactly one trade, open orders present)
+                await workflow_common_module.wait_for_latest_automation_exchange_elements_until(
+                    temp_dbos_scheduler,
+                    parent_automation_id,
+                    lambda elements: grid_sim_util.is_simulator_grid_baseline_exactly_one_trade(
+                        *workflow_common_module.buy_sell_trade_counts_from_exchange_elements(elements),
+                    ),
+                    _T_GRID_SECONDS,
+                    "simulator grid baseline",
+                    user_id=user_id,
+                    account_id=_GRID_ACCOUNT_ID,
+                    require_account_trading_open_orders=True,
+                )
 
-            # 6. Poll until open buy/sell counts are zero
-            final_elements = await workflow_common_module.wait_for_latest_automation_exchange_elements_until(
-                temp_dbos_scheduler,
-                parent_automation_id,
-                lambda elements: workflow_common_module.buy_sell_trade_counts_from_exchange_elements(elements)[0] == 0
-                and workflow_common_module.buy_sell_trade_counts_from_exchange_elements(elements)[1] == 0,
-                _T_SIGNAL_SECONDS,
-                "open orders cleared after signal cancel",
-            )
-            final_buy_count, final_sell_count, _ = workflow_common_module.buy_sell_trade_counts_from_exchange_elements(
-                final_elements,
-            )
-            assert final_buy_count == 0
-            assert final_sell_count == 0
+                # 4. Send automation_signal user action with two signal scripts (buy + cancel)
+                signal_user_action = workflow_common_module.build_actions_signal_user_action(
+                    automation_id=parent_automation_id,
+                    user_action_id="ua-signal-priority-functional",
+                    signal_payload=[
+                        {"signal": "SYMBOL=BTC/USDC\nSIGNAL=buy\nVOLUME=0.00001"},
+                        {"signal": "SYMBOL=BTC/USDC\nSIGNAL=cancel"},
+                    ],
+                )
+                try:
+                    await asyncio.wait_for(
+                        workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                            temp_dbos_scheduler,
+                            signal_user_action,
+                            user_id,
+                        ),
+                        timeout=_T_SIGNAL_SECONDS,
+                    )
+                except TimeoutError as exc:
+                    raise AssertionError("execute_user_action signal actions timed out") from exc
+
+                # 5. Assert user action completed
+                await user_action_assertions_module.assert_user_action_selector_completed_automation_signal(
+                    user_id=user_id,
+                    user_action_id=signal_user_action.id,
+                )
+
+                # 6. Poll until open buy/sell counts are zero
+                final_elements = await workflow_common_module.wait_for_latest_automation_exchange_elements_until(
+                    temp_dbos_scheduler,
+                    parent_automation_id,
+                    lambda elements: workflow_common_module.buy_sell_trade_counts_from_exchange_elements(elements)[0] == 0
+                    and workflow_common_module.buy_sell_trade_counts_from_exchange_elements(elements)[1] == 0,
+                    _T_SIGNAL_SECONDS,
+                    "open orders cleared after signal cancel",
+                )
+                final_buy_count, final_sell_count, _ = workflow_common_module.buy_sell_trade_counts_from_exchange_elements(
+                    final_elements,
+                )
+                assert final_buy_count == 0
+                assert final_sell_count == 0

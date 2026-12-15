@@ -115,6 +115,42 @@ class ReCallableOperatorMixin:
             ]).last_execution_result
         return None
 
+    def get_injected_reset_to_id(
+        self, param_by_name: dict[str, typing.Any]
+    ) -> typing.Optional[str]:
+        """
+        Outer reset_to_id from the injected re-calling wrapper (not in the inner last result).
+        """
+        result_dict = param_by_name.get(self.LAST_EXECUTION_RESULT_KEY)
+        if result_dict and ReCallingOperatorResult.is_re_calling_operator_result(result_dict):
+            return ReCallingOperatorResult.from_dict(
+                result_dict[ReCallingOperatorResult.__name__]
+            ).reset_to_id
+        return None
+
+    def remaining_waiting_time(
+        self, param_by_name: dict[str, typing.Any]
+    ) -> typing.Optional[float]:
+        """
+        Returns the remaining waiting time from the last execution result.
+        """
+        last_execution_result = self.get_last_execution_result(param_by_name)
+        if not last_execution_result:
+            return None
+        waiting_time = last_execution_result.get(ReCallingOperatorResultKeys.WAITING_TIME.value)
+        last_execution_time = last_execution_result.get(
+            ReCallingOperatorResultKeys.LAST_EXECUTION_TIME.value
+        )
+        if waiting_time is None or last_execution_time is None:
+            return None
+        try:
+            waiting_time_float = float(waiting_time)
+            last_execution_time_float = float(last_execution_time)
+        except (TypeError, ValueError):
+            return None
+        current_time = time.time()
+        return waiting_time_float - (current_time - last_execution_time_float)
+
     def create_re_callable_result( # pylint: disable=too-many-arguments
         self,
         keyword: str,

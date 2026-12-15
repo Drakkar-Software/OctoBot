@@ -19,6 +19,14 @@ import octobot_trading.personal_data.portfolios.portfolio_value_holder as portfo
 
 class SpotPortfolioValueHolder(portfolio_value_holder.PortfolioValueHolder):
     def get_holdings_ratio(
-        self, currency, traded_symbols_only=False, include_assets_in_open_orders=False, coins_whitelist=None
+        self,
+        currency,
+        traded_symbols_only=False,
+        include_assets_in_open_orders=False,
+        coins_whitelist=None,
+        use_available: bool = False,
     ):
-        return self._get_holdings_ratio_from_portfolio(currency, traded_symbols_only, include_assets_in_open_orders, coins_whitelist)
+        return self._get_holdings_ratio_from_portfolio(
+            currency, traded_symbols_only, include_assets_in_open_orders, coins_whitelist,
+            use_available=use_available,
+        )

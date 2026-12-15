@@ -21,7 +21,6 @@ import octobot_commons.logging as commons_logging
 import octobot_commons.enums as commons_enums
 import tentacles.Services.Interfaces.web_interface.login as login
 import tentacles.Services.Interfaces.web_interface.models as models
-import tentacles.Services.Interfaces.web_interface.controllers.community_authentication as community_authentication
 import tentacles.Services.Interfaces.web_interface.flask_util as flask_util
 import octobot_services.interfaces.util as interfaces_util
 import octobot_trading.api as trading_api
@@ -50,14 +49,7 @@ def register(blueprint):
         media_url = flask.url_for("tentacle_media", _external=True)
         missing_tentacles = set()
 
-        logged_in_email = None
-        form = community_authentication.CommunityLoginForm(flask.request.form) \
-            if flask.request.form else community_authentication.CommunityLoginForm()
         authenticator = authentication.Authenticator.instance()
-        try:
-            logged_in_email = authenticator.get_logged_in_email()
-        except (authentication.AuthenticationRequired, authentication.UnavailableError, authentication.AuthenticationError):
-            pass
         cloud_strategies = []
         try:
             cloud_strategies = models.get_cloud_strategies(authenticator)
@@ -77,11 +69,6 @@ def register(blueprint):
             use_cloud=use_cloud,
             reboot=reboot,
             display_intro=display_intro,
-
-            current_logged_in_email=logged_in_email,
-            selected_user_bot=models.get_selected_user_bot(),
-            can_logout=models.can_logout(),
-            form=form,
 
             current_profile=current_profile,
             profiles=profiles.values(),

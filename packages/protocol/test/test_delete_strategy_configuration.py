@@ -36,12 +36,14 @@ class TestDeleteStrategyConfiguration(unittest.TestCase):
         if include_optional:
             return DeleteStrategyConfiguration(
                 action_type = 'automation_create',
-                id = ''
+                id = '',
+                version = ''
             )
         else:
             return DeleteStrategyConfiguration(
                 action_type = 'automation_create',
                 id = '',
+                version = '',
         )
         """
 

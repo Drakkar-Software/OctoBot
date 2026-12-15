@@ -15,6 +15,7 @@
 #  with OctoBot. If not, see <https://www.gnu.org/licenses/>.
 
 import octobot_sync.sync.collection_providers as collection_providers
+import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
 import octobot_protocol.models as protocol_models
 
 import octobot_node.errors as node_errors
@@ -48,6 +49,6 @@ class DeleteStrategyActionExecutor(
         delete_payload = _get_delete_strategy_payload(user_action)
         collection_providers.StrategyProvider.instance().delete_item(
             self._user_id,
-            delete_payload.id,
+            strategy_keys.strategy_item_key(delete_payload.id, delete_payload.version),
         )
         self._mark_user_action_completed(user_action)

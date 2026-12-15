@@ -29,6 +29,7 @@ import octobot_node.scheduler.tasks as scheduler_tasks
 import octobot_node.scheduler.workflows.params as workflow_params
 import octobot_sync.sync.collection_backend.errors as collection_errors
 import octobot_sync.sync.collection_providers as collection_providers
+import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
 
 
 def _wrap_user_action_configuration(
@@ -156,19 +157,17 @@ async def _ensure_non_trading_generic_process_octobot_strategy(
     user_id: str,
 ) -> protocol_models.Strategy:
     strategy_provider = collection_providers.StrategyProvider.instance()
+    composite_strategy_key = strategy_keys.strategy_item_key(
+        octobot_node.constants.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
+        octobot_node.constants.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_VERSION,
+    )
     try:
-        return strategy_provider.get_item(
-            user_id,
-            octobot_node.constants.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
-        )
+        return strategy_provider.get_item(user_id, composite_strategy_key)
     except collection_errors.ItemNotFoundError:
         strategy = _build_non_trading_generic_process_octobot_strategy()
         create_strategy_user_action = _build_create_strategy_user_action(strategy)
         await _execute_user_action_and_await(user_id, create_strategy_user_action)
-        return strategy_provider.get_item(
-            user_id,
-            octobot_node.constants.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
-        )
+        return strategy_provider.get_item(user_id, composite_strategy_key)
 
 
 async def create_generic_process_bot(

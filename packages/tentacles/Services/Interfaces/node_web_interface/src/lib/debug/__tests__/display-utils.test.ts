@@ -600,6 +600,32 @@ describe("getAutomationOrdersTooltipContent", () => {
     expect(text).not.toContain('"symbol"')
   })
 
+  it("resolves detailed orders by local id when exchange_id is missing", () => {
+    const localOnlyOrder: Order = {
+      ...sampleOrder,
+      id: "local-only",
+      exchange_id: null,
+      symbol: "BTC/USDT",
+    }
+    const text = getAutomationOrdersTooltipContent(
+      makeAutomation({
+        exchange_account_ids: ["acc-a"],
+        orders: [{ id: "local-only", symbol: "BTC/USDT" }],
+      }),
+      [
+        {
+          account_id: "acc-a",
+          account_trading: {
+            updated_at: "2026-01-01T00:00:00Z",
+            orders: [localOnlyOrder],
+          },
+        },
+      ],
+    )
+    expect(text).toContain("BTC/USDT")
+    expect(text).not.toContain('"symbol"')
+  })
+
   it("shows only orders listed on the automation, not other account orders", () => {
     const extraOrder: Order = {
       ...sampleOrder,

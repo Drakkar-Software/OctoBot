@@ -155,6 +155,7 @@ class TestResolveTradeSymbolsFromAutomations:
         )
         flow_automation_state = mock.Mock()
         flow_automation_state.automation.metadata.strategy_id = "strategy-dca-1"
+        flow_automation_state.automation.metadata.strategy_version = "2.4.1"
         strategy_provider_mock = mock.Mock()
         strategy_provider_mock.get_item.return_value = stored_strategy
         with mock.patch.object(
@@ -179,8 +180,70 @@ class TestResolveTradeSymbolsFromAutomations:
         assert resolved_symbols == ["BTC/USDC"]
         strategy_provider_mock.get_item.assert_called_once_with(
             _TEST_WALLET_ID,
-            "strategy-dca-1",
+            "strategy-dca-1@2.4.1",
         )
+
+    @pytest.mark.asyncio
+    async def test_strategy_traded_symbols_failure_logs_and_skips_strategy_symbols(self):
+        account = _kraken_account()
+        exchange_config = _kraken_exchange_config(historical_trade_symbols=["SOL/USDC"])
+        automation = _automation_state(
+            "automation-dca",
+            account_id=_TEST_ACCOUNT_ID,
+        )
+        trading_configuration = trading_tentacles_test_utils.trading_tentacles_configuration(
+            name=dca_trading.DCATradingMode.get_name(),
+            config=trading_tentacles_test_utils.dca_tentacle_config(
+                **{dca_trading.DCATradingMode.TRADING_PAIRS: ["BTC/USDC"]},
+            ),
+        )
+        stored_strategy = protocol_models.Strategy(
+            id="strategy-dca-1",
+            version="1.0.0",
+            name="DCA strategy",
+            reference_market="USDC",
+            created_at=_TEST_TIMESTAMP,
+            updated_at=_TEST_TIMESTAMP,
+            configuration=protocol_models.StrategyConfiguration(
+                actual_instance=trading_configuration,
+            ),
+        )
+        flow_automation_state = mock.Mock()
+        flow_automation_state.automation.metadata.strategy_id = "strategy-dca-1"
+        flow_automation_state.automation.metadata.strategy_version = "2.4.1"
+        flow_automation_state.automation.metadata.automation_id = "automation-dca"
+        strategy_provider_mock = mock.Mock()
+        strategy_provider_mock.get_item.return_value = stored_strategy
+        logger_mock = mock.Mock()
+        with mock.patch.object(
+            automation_states_loader_module,
+            "load_wallet_automation_states",
+            new=mock.AsyncMock(
+                return_value=_wallet_automation_states(
+                    protocol_states=[automation],
+                    flow_states_by_id={"automation-dca": flow_automation_state},
+                ),
+            ),
+        ), mock.patch.object(
+            trade_symbols_resolver_module.collection_providers.StrategyProvider,
+            "instance",
+            return_value=strategy_provider_mock,
+        ), mock.patch.object(
+            trade_symbols_resolver_module,
+            "_TRADE_SYMBOLS_RESOLVER_LOGGER",
+            logger_mock,
+        ), mock.patch.object(
+            trade_symbols_resolver_module.exchange_account_resolver,
+            "_strategy_traded_symbols",
+            side_effect=RuntimeError("broken strategy config"),
+        ):
+            resolved_symbols = await trade_symbols_resolver_module.resolve_trade_symbols(
+                _TEST_WALLET_ID,
+                account,
+                exchange_config,
+            )
+        assert resolved_symbols == ["SOL/USDC"]
+        logger_mock.exception.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_ignores_stopped_automations(self):

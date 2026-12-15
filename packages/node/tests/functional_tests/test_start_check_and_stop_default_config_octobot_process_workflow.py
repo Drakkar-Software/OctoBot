@@ -80,7 +80,7 @@ def _short_grace_recv_before_reschedule(monkeypatch, temp_dbos_scheduler):
 
 class TestStartCheckAndStopDefaultConfigOctobotProcessWorkflow:
     @pytest.mark.asyncio
-    async def test_generic_process_default_config_lifecycle(self, temp_dbos_scheduler, monkeypatch):
+    async def test_generic_process_default_config_lifecycle(self, tmp_path, temp_dbos_scheduler, monkeypatch):
         if not os.path.isfile(os.path.join(os.getcwd(), "start.py")):
             pytest.skip("start.py missing: run pytest with cwd set to the OctoBot project root")
 
@@ -97,12 +97,14 @@ class TestStartCheckAndStopDefaultConfigOctobotProcessWorkflow:
         monkeypatch.setenv(octobot_constants_module.ENV_PROCESS_BOT_STATE_DUMP_INTERVAL_SECONDS, "5")
 
         user_id = workflow_common_module.SIMULATOR_GRID_TEST_COMMUNITY_USER_ID
+        def _stub_assert_sync_strategy_exists(sync_user_id, sync_profile_id, sync_profile_version):
+            del sync_user_id, sync_profile_id, sync_profile_version
+            return mock.Mock(configuration=mock.Mock(actual_instance=mock.Mock(profile_data=None)))
+
         monkeypatch.setattr(
             octobot_process_ops,
             "_assert_sync_strategy_exists",
-            lambda sync_user_id, sync_profile_id: mock.Mock(
-                configuration=mock.Mock(actual_instance=mock.Mock(profile_data=None))
-            ),
+            _stub_assert_sync_strategy_exists,
         )
         protocol_account = workflow_common_module.protocol_account_for_functional(
             account_id=_GENERIC_PROCESS_ACCOUNT_ID,
@@ -137,182 +139,179 @@ class TestStartCheckAndStopDefaultConfigOctobotProcessWorkflow:
                     ),
                 ),
             ),
-            mock.patch(
-                "octobot_sync.sync.collection_providers.StrategyProvider.instance",
-                return_value=mock.Mock(
-                    get_item=mock.Mock(
-                        return_value=octobot_process_workflow_module.seeded_generic_process_strategy_for_functional_wallet(),
-                    ),
-                ),
-            ),
             mock.patch.object(octobot_node.config.settings, "TASKS_SERVER_RSA_PRIVATE_KEY", None),
             mock.patch.object(octobot_node.config.settings, "TASKS_SERVER_ECDSA_PRIVATE_KEY", None),
         ):
-            # Seed trading state as CreateAccountActionExecutor would; persist_account_trading requires it.
-            workflow_common_module.seed_empty_account_trading_state(
-                user_id, _GENERIC_PROCESS_ACCOUNT_ID
-            )
-            try:
-                await asyncio.wait_for(
-                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                        temp_dbos_scheduler,
-                        create_user_action,
-                        user_id,
-                    ),
-                    timeout=_T_ENQUEUE_SECONDS,
-                )
-            except TimeoutError as exc:
-                raise AssertionError("execute_user_action timed out enqueueing automation workflow") from exc
-
-            await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
+            with workflow_common_module.use_seeded_functional_strategy_provider(
+                base_folder=tmp_path / "functional-strategies",
                 user_id=user_id,
-                user_action_id=create_user_action.id,
-                expected_workflow_id=None,
-            )
-            metadata_automation_id = user_action_assertions_module.resolve_create_automation_metadata_id(
-                create_user_action,
-            )
-            parent_automation_id = await user_action_assertions_module.get_created_automation_id_from_user_action(
-                user_id=user_id,
-                user_action_id=create_user_action.id,
-            )
-
-            inner_state = await octobot_process_workflow_module.wait_for_init_state_ok(
-                temp_dbos_scheduler,
-                metadata_automation_id,
-                timeout_sec=_T_INIT_SECONDS,
-            )
-            assert inner_state.get("pid")
-            child_pid = int(inner_state["pid"])
-            assert process_util_module.pid_is_running(child_pid)
-            child_user_root = inner_state.get("user_root")
-            child_log_folder = inner_state.get("log_folder")
-
-            workflow_rows = await temp_dbos_scheduler.INSTANCE.list_workflows_async()
-            workflow_row_matching: typing.Any = None
-            state_reader_matching: typing.Any = None
-            for workflow_row in workflow_rows:
-                if automation_states_loader_module.get_automation_id(workflow_row) != metadata_automation_id:
-                    continue
-                state_reader = automation_states_loader_module.get_automation_state_reader(workflow_row)
-                if state_reader is None:
-                    continue
-                workflow_row_matching = workflow_row
-                state_reader_matching = state_reader
-                break
-            assert state_reader_matching is not None
-
-            protocol_automation = await workflow_common_module.load_protocol_automation_state_for_workflow(
-                user_id,
-                workflow_row_matching,
-            )
-            assert protocol_automation.status == octobot_protocol_models.WorkflowStatus.RUNNING
-
-            stop_user_action = workflow_common_module.build_stop_user_action(
-                automation_id=parent_automation_id,
-                user_action_id=workflow_common_module.unique_stop_user_action_id(
-                    f"ua-stop-{create_user_action.id}"
-                ),
-            )
-            try:
-                await asyncio.wait_for(
-                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                        temp_dbos_scheduler,
-                        stop_user_action,
-                        user_id,
-                    ),
-                    timeout=_T_STOP_SEND_SECONDS,
+                strategies=octobot_process_workflow_module.seeded_generic_process_strategy_for_functional_wallet(),
+            ):
+                # Seed trading state as CreateAccountActionExecutor would; persist_account_trading requires it.
+                workflow_common_module.seed_empty_account_trading_state(
+                    user_id, _GENERIC_PROCESS_ACCOUNT_ID
                 )
-            except TimeoutError as exc:
-                raise AssertionError("execute_user_action timed out enqueueing automation stop") from exc
+                try:
+                    await asyncio.wait_for(
+                        workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                            temp_dbos_scheduler,
+                            create_user_action,
+                            user_id,
+                        ),
+                        timeout=_T_ENQUEUE_SECONDS,
+                    )
+                except TimeoutError as exc:
+                    raise AssertionError("execute_user_action timed out enqueueing automation workflow") from exc
 
-            stop_assert_deadline = time.monotonic() + octobot_process_workflow_module.stop_workflow_complete_seconds()
-            while time.monotonic() < stop_assert_deadline:
-                listed_user_actions = await octobot_node.scheduler.SCHEDULER.list_user_actions(user_id)
-                latest_by_id = user_action_assertions_module.merge_user_actions_latest_per_id(listed_user_actions)
-                stop_row = latest_by_id.get(stop_user_action.id)
-                if stop_row is not None and stop_row.status == octobot_protocol_models.UserActionStatus.COMPLETED:
-                    break
-                await asyncio.sleep(workflow_common_module.DEFAULT_WORKFLOW_POLL_INTERVAL_SECONDS)
-            else:
-                await user_action_assertions_module.assert_user_action_selector_completed_automation_stop(
+                await user_action_assertions_module.assert_user_action_selector_completed_automation_create(
                     user_id=user_id,
-                    user_action_id=stop_user_action.id,
+                    user_action_id=create_user_action.id,
+                    expected_workflow_id=None,
+                )
+                metadata_automation_id = user_action_assertions_module.resolve_create_automation_metadata_id(
+                    create_user_action,
+                )
+                parent_automation_id = await user_action_assertions_module.get_created_automation_id_from_user_action(
+                    user_id=user_id,
+                    user_action_id=create_user_action.id,
                 )
 
-            await workflow_common_module.wait_for_stop_success_output(
-                temp_dbos_scheduler,
-                metadata_automation_id,
-                octobot_process_workflow_module.stop_workflow_complete_seconds(),
-            )
+                inner_state = await octobot_process_workflow_module.wait_for_init_state_ok(
+                    temp_dbos_scheduler,
+                    metadata_automation_id,
+                    timeout_sec=_T_INIT_SECONDS,
+                )
+                assert inner_state.get("pid")
+                child_pid = int(inner_state["pid"])
+                assert process_util_module.pid_is_running(child_pid)
+                child_user_root = inner_state.get("user_root")
+                child_log_folder = inner_state.get("log_folder")
 
-            protocol_automation_after_stop = await workflow_common_module.load_protocol_automation_state_for_workflow(
-                user_id,
-                workflow_row_matching,
-            )
-            assert protocol_automation_after_stop.status == octobot_protocol_models.WorkflowStatus.COMPLETED
-
-            stop_deadline = time.monotonic() + octobot_process_workflow_module.child_stop_wait_seconds()
-            while time.monotonic() < stop_deadline:
-                if child_pid is not None and not process_util_module.pid_is_running(child_pid):
+                workflow_rows = await temp_dbos_scheduler.INSTANCE.list_workflows_async()
+                workflow_row_matching: typing.Any = None
+                state_reader_matching: typing.Any = None
+                for workflow_row in workflow_rows:
+                    if automation_states_loader_module.get_automation_id(workflow_row) != metadata_automation_id:
+                        continue
+                    state_reader = automation_states_loader_module.get_automation_state_reader(workflow_row)
+                    if state_reader is None:
+                        continue
+                    workflow_row_matching = workflow_row
+                    state_reader_matching = state_reader
                     break
-                await asyncio.sleep(0.5)
-            else:
-                pytest.fail(f"expected child pid {child_pid} to exit after AUTOMATION_STOP")
+                assert state_reader_matching is not None
 
-            restart_user_action = workflow_common_module.build_restart_user_action(
-                automation_id=parent_automation_id,
-                user_action_id=f"ua-restart-{create_user_action.id}",
-            )
-            try:
-                await asyncio.wait_for(
-                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                        temp_dbos_scheduler,
-                        restart_user_action,
-                        user_id,
-                    ),
-                    timeout=_T_RESTART_ENQUEUE_SECONDS,
+                protocol_automation = await workflow_common_module.load_protocol_automation_state_for_workflow(
+                    user_id,
+                    workflow_row_matching,
                 )
-            except TimeoutError as exc:
-                raise AssertionError("execute_user_action timed out enqueueing automation restart") from exc
+                assert protocol_automation.status == octobot_protocol_models.WorkflowStatus.RUNNING
 
-            await user_action_assertions_module.assert_user_action_selector_completed_automation_restart(
-                user_id=user_id,
-                user_action_id=restart_user_action.id,
-            )
+                stop_user_action = workflow_common_module.build_stop_user_action(
+                    automation_id=parent_automation_id,
+                    user_action_id=workflow_common_module.unique_stop_user_action_id(
+                        f"ua-stop-{create_user_action.id}"
+                    ),
+                )
+                try:
+                    await asyncio.wait_for(
+                        workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                            temp_dbos_scheduler,
+                            stop_user_action,
+                            user_id,
+                        ),
+                        timeout=_T_STOP_SEND_SECONDS,
+                    )
+                except TimeoutError as exc:
+                    raise AssertionError("execute_user_action timed out enqueueing automation stop") from exc
 
-            restarted_inner_state = await octobot_process_workflow_module.wait_for_init_state_ok(
-                temp_dbos_scheduler,
-                metadata_automation_id,
-                timeout_sec=_T_RESTART_INIT_SECONDS,
-                active_workflows_only=True,
-            )
-            assert restarted_inner_state.get("pid")
-            restarted_child_pid = int(restarted_inner_state["pid"])
-            assert process_util_module.pid_is_running(restarted_child_pid)
-            child_pid = restarted_child_pid
-            child_user_root = restarted_inner_state.get("user_root") or child_user_root
-            child_log_folder = restarted_inner_state.get("log_folder") or child_log_folder
+                stop_assert_deadline = time.monotonic() + octobot_process_workflow_module.stop_workflow_complete_seconds()
+                while time.monotonic() < stop_assert_deadline:
+                    listed_user_actions = await octobot_node.scheduler.SCHEDULER.list_user_actions(user_id)
+                    latest_by_id = user_action_assertions_module.merge_user_actions_latest_per_id(listed_user_actions)
+                    stop_row = latest_by_id.get(stop_user_action.id)
+                    if stop_row is not None and stop_row.status == octobot_protocol_models.UserActionStatus.COMPLETED:
+                        break
+                    await asyncio.sleep(workflow_common_module.DEFAULT_WORKFLOW_POLL_INTERVAL_SECONDS)
+                else:
+                    await user_action_assertions_module.assert_user_action_selector_completed_automation_stop(
+                        user_id=user_id,
+                        user_action_id=stop_user_action.id,
+                    )
 
-            workflow_rows_after_restart = await temp_dbos_scheduler.INSTANCE.list_workflows_async()
-            workflow_row_after_restart: typing.Any = None
-            for workflow_row in workflow_rows_after_restart:
-                if automation_states_loader_module.get_automation_id(workflow_row) != metadata_automation_id:
-                    continue
-                if workflow_row.status not in (
-                    dbos.WorkflowStatusString.PENDING.value,
-                    dbos.WorkflowStatusString.ENQUEUED.value,
-                ):
-                    continue
-                workflow_row_after_restart = workflow_row
-                break
-            assert workflow_row_after_restart is not None
+                await workflow_common_module.wait_for_stop_success_output(
+                    temp_dbos_scheduler,
+                    metadata_automation_id,
+                    octobot_process_workflow_module.stop_workflow_complete_seconds(),
+                )
 
-            protocol_automation_after_restart = await workflow_common_module.load_protocol_automation_state_for_workflow(
-                user_id,
-                workflow_row_after_restart,
-            )
-            assert protocol_automation_after_restart.status == octobot_protocol_models.WorkflowStatus.RUNNING
+                protocol_automation_after_stop = await workflow_common_module.load_protocol_automation_state_for_workflow(
+                    user_id,
+                    workflow_row_matching,
+                )
+                assert protocol_automation_after_stop.status == octobot_protocol_models.WorkflowStatus.COMPLETED
+
+                stop_deadline = time.monotonic() + octobot_process_workflow_module.child_stop_wait_seconds()
+                while time.monotonic() < stop_deadline:
+                    if child_pid is not None and not process_util_module.pid_is_running(child_pid):
+                        break
+                    await asyncio.sleep(0.5)
+                else:
+                    pytest.fail(f"expected child pid {child_pid} to exit after AUTOMATION_STOP")
+
+                restart_user_action = workflow_common_module.build_restart_user_action(
+                    automation_id=parent_automation_id,
+                    user_action_id=f"ua-restart-{create_user_action.id}",
+                )
+                try:
+                    await asyncio.wait_for(
+                        workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                            temp_dbos_scheduler,
+                            restart_user_action,
+                            user_id,
+                        ),
+                        timeout=_T_RESTART_ENQUEUE_SECONDS,
+                    )
+                except TimeoutError as exc:
+                    raise AssertionError("execute_user_action timed out enqueueing automation restart") from exc
+
+                await user_action_assertions_module.assert_user_action_selector_completed_automation_restart(
+                    user_id=user_id,
+                    user_action_id=restart_user_action.id,
+                )
+
+                restarted_inner_state = await octobot_process_workflow_module.wait_for_init_state_ok(
+                    temp_dbos_scheduler,
+                    metadata_automation_id,
+                    timeout_sec=_T_RESTART_INIT_SECONDS,
+                    active_workflows_only=True,
+                )
+                assert restarted_inner_state.get("pid")
+                restarted_child_pid = int(restarted_inner_state["pid"])
+                assert process_util_module.pid_is_running(restarted_child_pid)
+                child_pid = restarted_child_pid
+                child_user_root = restarted_inner_state.get("user_root") or child_user_root
+                child_log_folder = restarted_inner_state.get("log_folder") or child_log_folder
+
+                workflow_rows_after_restart = await temp_dbos_scheduler.INSTANCE.list_workflows_async()
+                workflow_row_after_restart: typing.Any = None
+                for workflow_row in workflow_rows_after_restart:
+                    if automation_states_loader_module.get_automation_id(workflow_row) != metadata_automation_id:
+                        continue
+                    if workflow_row.status not in (
+                        dbos.WorkflowStatusString.PENDING.value,
+                        dbos.WorkflowStatusString.ENQUEUED.value,
+                    ):
+                        continue
+                    workflow_row_after_restart = workflow_row
+                    break
+                assert workflow_row_after_restart is not None
+
+                protocol_automation_after_restart = await workflow_common_module.load_protocol_automation_state_for_workflow(
+                    user_id,
+                    workflow_row_after_restart,
+                )
+                assert protocol_automation_after_restart.status == octobot_protocol_models.WorkflowStatus.RUNNING
 
         if child_pid is not None and process_util_module.pid_is_running(child_pid):
             process_util_module.request_graceful_stop_via_sigterm(child_pid)
@@ -381,9 +380,14 @@ class TestStartCheckAndStopDefaultConfigOctobotProcessWorkflow:
                         "create_generic_process_bot timed out creating accountless automation"
                     ) from exc
 
+                import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
+
                 stored_strategy = collection_providers_module.StrategyProvider.instance().get_item(
                     user_id,
-                    octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
+                    strategy_keys.strategy_item_key(
+                        octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_ID,
+                        octobot_node_constants_module.NON_TRADING_GENERIC_PROCESS_OCTOBOT_STRATEGY_VERSION,
+                    ),
                 )
                 assert stored_strategy.reference_market == commons_constants_module.DEFAULT_REFERENCE_MARKET
                 strategy_configuration = stored_strategy.configuration

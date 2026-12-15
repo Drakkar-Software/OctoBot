@@ -59,6 +59,9 @@ class ProfileCopyTradingMode(index_trading_mode.IndexTradingMode):
         self.started_at: datetime.datetime = datetime.datetime.now()
         self.distribution_per_exchange_profile: dict[str, list] = {}
 
+    def _default_use_available_holdings_in_holdings_ratio(self) -> bool:
+        return False
+
     def init_user_inputs(self, inputs: dict) -> None:
         super().init_user_inputs(inputs)
         self.exchange_profile_ids = self.UI.user_input(

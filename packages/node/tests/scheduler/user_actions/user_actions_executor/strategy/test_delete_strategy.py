@@ -33,6 +33,7 @@ class TestDeleteStrategyActionExecutorExecute:
         inner = protocol_models.DeleteStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_DELETE,
             id="del-strategy-1",
+            version="1.0.0",
         )
         user_action = protocol_models.UserAction(
             id="ua-del-strategy",
@@ -49,7 +50,7 @@ class TestDeleteStrategyActionExecutorExecute:
             await executor.execute(user_action)
         provider_mock.delete_item.assert_called_once_with(
             strategy_executor_test_utils.WALLET_ADDRESS,
-            "del-strategy-1",
+            "del-strategy-1@1.0.0",
         )
         provider_assertions.assert_user_action_terminal_state(
             user_action=user_action,
@@ -86,6 +87,7 @@ class TestDeleteStrategyActionExecutorExecute:
         inner = protocol_models.DeleteStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_DELETE,
             id="missing-strategy",
+            version="1.0.0",
         )
         user_action = protocol_models.UserAction(
             id="ua-missing",

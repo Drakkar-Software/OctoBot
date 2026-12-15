@@ -36,7 +36,7 @@ class TestActiveOrderSwapStrategy(unittest.TestCase):
         if include_optional:
             return ActiveOrderSwapStrategy(
                 type = 'StopFirstActiveOrderSwapStrategy',
-                trigger_price_configuration = None,
+                trigger_price_configuration = '',
                 timeout = 1.337
             )
         else:

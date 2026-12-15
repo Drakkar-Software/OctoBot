@@ -50,6 +50,7 @@ export { buildDefaultDslActionsSignalPayload } from "@/lib/debug/signal-payload"
 export const DEFAULT_USER_ACTION_TYPE: UserActionType = "automation_stop"
 
 export const TEMPLATE_STRATEGY_ID = "STRATEGY_ID"
+export const TEMPLATE_STRATEGY_VERSION = "1.0.0"
 export const TEMPLATE_MASTER_STRATEGY_ID = "MASTER_STRATEGY_ID"
 export const TEMPLATE_ACCOUNT_ID = "ACCOUNT_ID"
 export const TEMPLATE_ACCOUNT_AUTH_ID = "ACCOUNT_AUTH_ID"
@@ -224,7 +225,7 @@ function sampleStrategyReference(
 ): StrategyReference {
   return {
     id,
-    version: "1.0.0",
+    version: TEMPLATE_STRATEGY_VERSION,
     emit_signals: emitSignals,
   } satisfies StrategyReference
 }
@@ -325,7 +326,7 @@ function sampleStrategyShell(
 ): Strategy {
   return {
     id,
-    version: "1.0.0",
+    version: TEMPLATE_STRATEGY_VERSION,
     name,
     reference_market: referenceMarket,
     created_at: currentIsoTimestamp(),
@@ -793,12 +794,14 @@ export function buildUserActionTemplate(
       return userAction(id, {
         action_type: actionType,
         id: TEMPLATE_STRATEGY_ID,
+        version: TEMPLATE_STRATEGY_VERSION,
         configuration: sampleGenericProcessStrategyConfiguration(),
       } satisfies EditStrategyConfiguration)
     case "strategy_delete":
       return userAction(id, {
         action_type: actionType,
         id: TEMPLATE_STRATEGY_ID,
+        version: TEMPLATE_STRATEGY_VERSION,
       } satisfies DeleteStrategyConfiguration)
     default:
       return assertNever(actionType)
@@ -866,6 +869,7 @@ export function buildStrategyEditUserActionJson(strategy: Strategy): string {
     userAction(`ua-edit-${strategy.id}`, {
       action_type: "strategy_edit",
       id: strategy.id,
+      version: strategy.version,
       configuration: strategy,
     } satisfies EditStrategyConfiguration),
   )

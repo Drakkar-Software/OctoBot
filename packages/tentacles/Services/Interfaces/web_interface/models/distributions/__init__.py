@@ -23,6 +23,7 @@ from tentacles.Services.Interfaces.web_interface.models.distributions.market_mak
     get_market_making_services,
 )
 from tentacles.Services.Interfaces.web_interface.models.distributions.node import (
+    build_node_web_ui_url,
     get_node_local_endpoint,
     get_node_web_ui_url,
 )
@@ -34,6 +35,7 @@ from tentacles.Services.Interfaces.web_interface.models.distributions.prediction
 __all__ = [
     "save_market_making_configuration",
     "get_market_making_services",
+    "build_node_web_ui_url",
     "get_node_local_endpoint",
     "get_node_web_ui_url",
     "save_prediction_market_configuration",
