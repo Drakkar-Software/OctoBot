@@ -20,5 +20,7 @@ pur
 sphinx==3.2.1
 sphinx_rtd_theme
 
-pylint
+# pylint 4.2.1 / astroid 4.4.2 infer BaseDatabase.database() as BaseDatabase (false no-member)
+pylint==4.2.0
+astroid==4.4.1
 black==25.12.0
