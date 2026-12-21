@@ -20,11 +20,19 @@ import pytest
 from . import strategy_executor_test_utils
 from .. import provider_assertions
 
+import octobot.community.authentication as community_authentication_module
+import octobot_sync.server as sync_server_module
+import octobot_sync.sync
 import octobot_sync.sync.collection_backend.errors as collection_errors
 import octobot_protocol.models as protocol_models
 
 import octobot_node.errors as node_errors
 import octobot_node.scheduler.user_actions.user_actions_executor.strategy.create_strategy as create_strategy_executor
+
+from tests.functional_tests.util import authenticator_mocks as authenticator_mocks_module
+
+_REAL_PROVIDER_PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80"
+_REAL_PROVIDER_PASSPHRASE = "strategyReplay1!"
 
 
 class TestCreateStrategyActionExecutorExecute:
@@ -112,10 +120,10 @@ class TestCreateStrategyActionExecutorExecute:
     @pytest.mark.asyncio
     async def test_duplicate_strategy_error_propagates(self):
         strategy_model = strategy_executor_test_utils.minimal_strategy(strategy_id="dup-strategy")
-        # Not a replay: the registered strategy holds a different version.
+        # Not a replay: the registered strategy has the same id@version but different content.
         stored_strategy = strategy_executor_test_utils.minimal_strategy(
             strategy_id="dup-strategy",
-            version="2.0.0",
+            profile_data={"profile_details": {"id": "other-profile"}},
         )
         inner = protocol_models.CreateStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_CREATE,
@@ -127,7 +135,7 @@ class TestCreateStrategyActionExecutorExecute:
         )
         provider_mock = mock.Mock()
         provider_mock.create_item.side_effect = collection_errors.DuplicateItemError("dup-strategy")
-        provider_mock.get_item.return_value = stored_strategy
+        provider_mock.get_strategy_by_reference.return_value = stored_strategy
         with mock.patch(
             "octobot_sync.sync.collection_providers.StrategyProvider.instance",
             return_value=provider_mock,
@@ -137,9 +145,10 @@ class TestCreateStrategyActionExecutorExecute:
             )
             with pytest.raises(collection_errors.DuplicateItemError):
                 await executor.execute(user_action)
-        provider_mock.get_item.assert_called_once_with(
+        provider_mock.get_strategy_by_reference.assert_called_once_with(
             strategy_executor_test_utils.WALLET_ADDRESS,
             "dup-strategy",
+            "1.0.0",
         )
         provider_assertions.assert_user_action_terminal_state(
             user_action=user_action,
@@ -164,7 +173,7 @@ class TestCreateStrategyActionExecutorExecute:
         )
         provider_mock = mock.Mock()
         provider_mock.create_item.side_effect = collection_errors.DuplicateItemError("replayed-strategy")
-        provider_mock.get_item.return_value = stored_strategy
+        provider_mock.get_strategy_by_reference.return_value = stored_strategy
         with (
             mock.patch(
                 "octobot_sync.sync.collection_providers.StrategyProvider.instance",
@@ -182,9 +191,10 @@ class TestCreateStrategyActionExecutorExecute:
             strategy_executor_test_utils.WALLET_ADDRESS,
             strategy_model,
         )
-        provider_mock.get_item.assert_called_once_with(
+        provider_mock.get_strategy_by_reference.assert_called_once_with(
             strategy_executor_test_utils.WALLET_ADDRESS,
             "replayed-strategy",
+            "1.0.0",
         )
         record_strategy_create_succeeded_mock.assert_called_once_with(
             strategy_id="replayed-strategy",
@@ -215,7 +225,7 @@ class TestCreateStrategyActionExecutorExecute:
         )
         provider_mock = mock.Mock()
         provider_mock.create_item.side_effect = collection_errors.DuplicateItemError("conflict-strategy")
-        provider_mock.get_item.return_value = stored_strategy
+        provider_mock.get_strategy_by_reference.return_value = stored_strategy
         with mock.patch(
             "octobot_sync.sync.collection_providers.StrategyProvider.instance",
             return_value=provider_mock,
@@ -225,9 +235,10 @@ class TestCreateStrategyActionExecutorExecute:
             )
             with pytest.raises(collection_errors.DuplicateItemError):
                 await executor.execute(user_action)
-        provider_mock.get_item.assert_called_once_with(
+        provider_mock.get_strategy_by_reference.assert_called_once_with(
             strategy_executor_test_utils.WALLET_ADDRESS,
             "conflict-strategy",
+            "1.0.0",
         )
         provider_assertions.assert_user_action_terminal_state(
             user_action=user_action,
@@ -250,7 +261,7 @@ class TestCreateStrategyActionExecutorExecute:
         )
         provider_mock = mock.Mock()
         provider_mock.create_item.side_effect = collection_errors.DuplicateItemError("gone-strategy")
-        provider_mock.get_item.side_effect = collection_errors.ItemNotFoundError("gone-strategy")
+        provider_mock.get_strategy_by_reference.side_effect = collection_errors.ItemVersionNotFoundError("gone-strategy")
         with mock.patch(
             "octobot_sync.sync.collection_providers.StrategyProvider.instance",
             return_value=provider_mock,
@@ -260,9 +271,10 @@ class TestCreateStrategyActionExecutorExecute:
             )
             with pytest.raises(collection_errors.DuplicateItemError):
                 await executor.execute(user_action)
-        provider_mock.get_item.assert_called_once_with(
+        provider_mock.get_strategy_by_reference.assert_called_once_with(
             strategy_executor_test_utils.WALLET_ADDRESS,
             "gone-strategy",
+            "1.0.0",
         )
         # The vanished conflicting item must not surface as strategy_not_found.
         provider_assertions.assert_user_action_terminal_state(
@@ -272,6 +284,85 @@ class TestCreateStrategyActionExecutorExecute:
             expect_error_details=True,
             expected_error_message=protocol_models.StrategyActionResultErrorMessage.DUPLICATE_ITEM,
         )
+
+
+class TestCreateStrategyReplayWithRealProvider:
+    """Non-mocked: a real filesystem-backed StrategyProvider keyed by id@version."""
+
+    @pytest.mark.asyncio
+    async def test_identical_replay_reuses_stored_and_conflicting_create_fails(self, tmp_path):
+        provider = octobot_sync.sync.StrategyProvider(base_folder=str(tmp_path))
+        # The provider resolves the wallet from user_id, so import a real local wallet.
+        wallet = sync_server_module.derive_user_id(_REAL_PROVIDER_PRIVATE_KEY)
+        authentication_instance = authenticator_mocks_module.build_community_authentication(
+            _REAL_PROVIDER_PRIVATE_KEY,
+            _REAL_PROVIDER_PASSPHRASE,
+        )
+
+        def _action(action_id, strategy):
+            inner = protocol_models.CreateStrategyConfiguration(
+                action_type=protocol_models.UserActionType.STRATEGY_CREATE,
+                configuration=strategy,
+            )
+            return protocol_models.UserAction(
+                id=action_id,
+                configuration=strategy_executor_test_utils.wrap_configuration(inner),
+            )
+
+        def _executor():
+            return create_strategy_executor.CreateStrategyActionExecutor(wallet)
+
+        with (
+            mock.patch.object(
+                community_authentication_module.CommunityAuthentication,
+                "instance",
+                return_value=authentication_instance,
+            ),
+            mock.patch(
+                "octobot_sync.sync.collection_providers.StrategyProvider.instance",
+                return_value=provider,
+            ),
+            mock.patch(
+                "octobot_node.scheduler.user_actions.user_actions_executor.strategy.create_strategy.node_journal.record_strategy_create_succeeded",
+            ) as record_strategy_create_succeeded_mock,
+        ):
+            # 1. First create of s@1.0.0 succeeds and is persisted.
+            first = _action("ua-real-first", strategy_executor_test_utils.minimal_strategy(strategy_id="s"))
+            await _executor().execute(first)
+            assert len(provider.list_items(wallet)) == 1
+            stored = provider.get_strategy_by_reference(wallet, "s", "1.0.0")
+
+            # 2. Identical replay (same id@version, same content) completes and reuses the stored strategy.
+            replay = _action("ua-real-replay", strategy_executor_test_utils.minimal_strategy(strategy_id="s"))
+            await _executor().execute(replay)
+            assert len(provider.list_items(wallet)) == 1
+            record_strategy_create_succeeded_mock.assert_called_with(
+                strategy_id="s",
+                strategy=stored,
+                user_action_id="ua-real-replay",
+            )
+            provider_assertions.assert_user_action_terminal_state(
+                user_action=replay,
+                expected_status=protocol_models.UserActionStatus.COMPLETED,
+                result_channel="strategy",
+                expect_error_details=False,
+            )
+
+            # 3. Different content for the same s@1.0.0 is a conflict: duplicate_item.
+            conflict = _action(
+                "ua-real-conflict",
+                strategy_executor_test_utils.minimal_strategy(strategy_id="s", name="Other name"),
+            )
+            with pytest.raises(collection_errors.DuplicateItemError):
+                await _executor().execute(conflict)
+            provider_assertions.assert_user_action_terminal_state(
+                user_action=conflict,
+                expected_status=protocol_models.UserActionStatus.FAILED,
+                result_channel="strategy",
+                expect_error_details=True,
+                expected_error_message=protocol_models.StrategyActionResultErrorMessage.DUPLICATE_ITEM,
+            )
+            assert provider.get_strategy_by_reference(wallet, "s", "1.0.0") == stored
 
 
 class TestIsIdenticalStrategy:

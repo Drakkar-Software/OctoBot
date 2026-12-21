@@ -87,7 +87,7 @@ class CreateStrategyActionExecutor(
         action retry, re-executed shared proposal, outbox redelivery).
 
         Re-raises the provider's ``DuplicateItemError`` when the stored item
-        with the same id holds different content: a conflicting create keeps
+        with the same id@version holds different content: a conflicting create keeps
         failing as ``duplicate_item`` (``strategy_edit`` is the replace-by-id
         path), including when the conflicting item vanishes before it can be
         compared.
@@ -97,7 +97,7 @@ class CreateStrategyActionExecutor(
             strategy_provider.create_item(self._user_id, strategy)
             return strategy
         except collection_errors.DuplicateItemError as duplicate_error:
-            stored_strategy = self._get_stored_strategy(strategy.id)
+            stored_strategy = self._get_stored_strategy(strategy.id, strategy.version)
             if stored_strategy is None or not _is_identical_strategy(stored_strategy, strategy):
                 raise duplicate_error
             return stored_strategy
@@ -105,11 +105,13 @@ class CreateStrategyActionExecutor(
     def _get_stored_strategy(
         self,
         strategy_id: str,
+        version: str,
     ) -> typing.Optional[protocol_models.Strategy]:
         try:
-            return collection_providers.StrategyProvider.instance().get_item(
+            return collection_providers.StrategyProvider.instance().get_strategy_by_reference(
                 self._user_id,
                 strategy_id,
+                version,
             )
         except collection_errors.ItemNotFoundError:
             return None
