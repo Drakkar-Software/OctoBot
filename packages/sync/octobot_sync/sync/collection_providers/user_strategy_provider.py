@@ -25,7 +25,9 @@ import octobot_protocol.models.strategy_configuration as protocol_strategy_confi
 import octobot_sync.enums as sync_enums
 
 import octobot_sync.sync.collection_backend.base_local_collection_provider as base_provider
+import octobot_sync.sync.collection_backend.errors as collection_errors
 import octobot_sync.sync.collection_backend.tolerant_state_loading as tolerant_state_loading
+import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
 
 
 def _sanitize_strategy_configuration_dict(
@@ -76,4 +78,49 @@ class StrategyProvider(
     }
 
     def _get_item_id(self, item: protocol_models.Strategy) -> str:
-        return item.id
+        return strategy_keys.strategy_item_key_from_strategy(item)
+
+    def update_item(
+        self,
+        user_id: str,
+        item: protocol_models.Strategy,
+        *,
+        lookup_version: str | None = None,
+    ) -> protocol_models.Strategy:
+        resolved_lookup_version = lookup_version if lookup_version is not None else item.version
+        lookup_key = strategy_keys.strategy_item_key(item.id, resolved_lookup_version)
+        new_key = self._get_item_id(item)
+        state = self._load_state(user_id)
+        items = list(self._items_from_state(state, self.ITEMS_KEY))
+        match_index = None
+        for index, existing in enumerate(items):
+            if self._get_item_id(existing) == lookup_key:
+                match_index = index
+                break
+        if match_index is None:
+            raise collection_errors.ItemNotFoundError(
+                f"Item {lookup_key} not found for user_id {user_id} in {self.ITEMS_KEY!r}"
+            )
+        if new_key != lookup_key and any(self._get_item_id(existing) == new_key for existing in items):
+            raise collection_errors.DuplicateItemError(
+                f"Item {new_key} already exists for user_id {user_id} in {self.ITEMS_KEY!r}"
+            )
+        items[match_index] = item
+        self._save_state(user_id, self._replace_state_items(state, self.ITEMS_KEY, items))
+        return item
+
+    def get_strategy_by_reference(
+        self,
+        user_id: str,
+        strategy_id: str,
+        version: str,
+    ) -> protocol_models.Strategy:
+        composite_key = strategy_keys.strategy_item_key(strategy_id, version)
+        try:
+            return self.get_item(user_id, composite_key)
+        except collection_errors.ItemNotFoundError as err:
+            if any(strategy.id == strategy_id for strategy in self.list_items(user_id)):
+                raise collection_errors.ItemVersionNotFoundError(
+                    f"Strategy {strategy_id!r} version {version!r} not found for user_id {user_id!r}"
+                ) from err
+            raise

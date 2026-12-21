@@ -28,6 +28,8 @@ class AccountCopySettings(commons_dataclasses.MinimizableDataclass):
     allow_skip_asset: bool = False
     # When True, planner holdings ratios include value tied up in open orders
     can_include_assets_in_open_orders_in_holdings_ratio: bool = False
+    # When True, holdings ratios may use available balances when traded assets are locked in portfolio
+    use_available_holdings_in_holdings_ratio: bool = False
     mirrored_order_quantity_ratio_threshold: decimal.Decimal = copy_constants.DEFAULT_MIRRORED_ORDER_QUANTITY_RATIO_THRESHOLD
     mirrored_order_price_ratio_threshold: decimal.Decimal = copy_constants.DEFAULT_MIRRORED_ORDER_PRICE_RATIO_THRESHOLD
     # Defer cancelling mirrored copier orders when reference open orders disappeared (wall time.time)

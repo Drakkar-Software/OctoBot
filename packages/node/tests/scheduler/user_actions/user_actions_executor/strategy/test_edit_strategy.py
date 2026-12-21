@@ -37,6 +37,7 @@ class TestEditStrategyActionExecutorExecute:
         inner = protocol_models.EditStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_EDIT,
             id="edit-strategy",
+            version="1.0.0",
             configuration=strategy_model,
         )
         user_action = protocol_models.UserAction(
@@ -65,6 +66,7 @@ class TestEditStrategyActionExecutorExecute:
         provider_mock.update_item.assert_called_once_with(
             strategy_executor_test_utils.WALLET_ADDRESS,
             strategy_model,
+            lookup_version="1.0.0",
         )
         provider_assertions.assert_user_action_terminal_state(
             user_action=user_action,
@@ -78,6 +80,7 @@ class TestEditStrategyActionExecutorExecute:
         inner = protocol_models.EditStrategyConfiguration.model_construct(
             action_type=protocol_models.UserActionType.STRATEGY_EDIT,
             id="edit-strategy",
+            version="1.0.0",
             configuration=None,
         )
         user_action = protocol_models.UserAction(
@@ -105,6 +108,7 @@ class TestEditStrategyActionExecutorExecute:
         inner = protocol_models.EditStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_EDIT,
             id="outer-id",
+            version="1.0.0",
             configuration=strategy_model,
         )
         user_action = protocol_models.UserAction(
@@ -153,6 +157,7 @@ class TestEditStrategyActionExecutorExecute:
         inner = protocol_models.EditStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_EDIT,
             id="missing-strategy",
+            version="1.0.0",
             configuration=strategy_model,
         )
         user_action = protocol_models.UserAction(

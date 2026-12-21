@@ -17,8 +17,6 @@ import flask
 
 import octobot_commons.authentication as authentication
 import octobot.constants as constants
-import octobot_services.interfaces.util as interfaces_util
-import octobot.community.errors
 import tentacles.Services.Interfaces.web_interface.login as login
 import tentacles.Services.Interfaces.web_interface.models as models
 
@@ -29,37 +27,19 @@ def register(blueprint):
     def community():
         authenticator = authentication.Authenticator.instance()
         logged_in_email = None
-        use_preview = not authenticator.can_authenticate()
-        all_user_bots = []
         try:
             models.wait_for_login_if_processing()
             logged_in_email = authenticator.get_logged_in_email()
-            all_user_bots = models.get_all_user_bots()
-        except authentication.AuthenticationError as err:
-            # force logout and redirect to login
-            flask.flash(f"Your session expired, please re-authenticate to your account.", "error")
-            interfaces_util.run_in_bot_main_loop(authentication.Authenticator.instance().logout())
-            return flask.redirect('community_login')
-        except (authentication.AuthenticationRequired, authentication.UnavailableError):
-            # not authenticated
+        except (authentication.AuthenticationError, authentication.AuthenticationRequired, authentication.UnavailableError):
             pass
         except Exception as e:
             flask.flash(f"Error when contacting the community server: {e}", "error")
-        if logged_in_email is None and not use_preview:
-            return flask.redirect('community_login')
         strategies = models.get_cloud_strategies(authenticator)
         return flask.render_template(
             'community.html',
             current_logged_in_email=logged_in_email,
-            role=authenticator.user_account.supports.support_role,
-            is_donor=bool(authenticator.user_account.supports.is_donor()),
             strategies=strategies,
-            current_bots_stats=models.get_current_octobots_stats(),
-            all_user_bots=all_user_bots,
-            selected_user_bot=models.get_selected_user_bot(),
-            can_logout=models.can_logout(),
-            can_select_bot=models.can_select_bot(),
-            has_owned_packages_to_install=models.has_owned_packages_to_install(),
+            node_admin_url=models.build_node_web_ui_url(),
         )
 
 
@@ -82,7 +62,6 @@ def register(blueprint):
         return flask.render_template(
             'extensions.html',
             current_logged_in_email=logged_in_email,
-            is_community_authenticated=logged_in_email is not None,
             price=constants.OCTOBOT_EXTENSION_PACKAGE_1_PRICE,
             auto_refresh_packages=refresh_packages and loop == "true",
             has_owned_packages_to_install=models.has_owned_packages_to_install(),
@@ -94,6 +73,5 @@ def register(blueprint):
         models.wait_for_login_if_processing()
         return flask.render_template(
             'tradingview_email_config.html',
-            is_community_authenticated=authentication.Authenticator.instance().is_logged_in(),
             tradingview_email_address=models.get_tradingview_email_address(),
         )

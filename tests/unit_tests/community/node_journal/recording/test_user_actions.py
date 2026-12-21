@@ -208,6 +208,7 @@ class TestRecordExecutorFailure:
         inner = protocol_models.EditStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_EDIT,
             id="strategy-edit",
+            version="1.0.0",
             configuration=strategy_model,
         )
         user_action = protocol_models.UserAction(

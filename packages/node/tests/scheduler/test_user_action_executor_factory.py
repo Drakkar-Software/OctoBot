@@ -254,6 +254,7 @@ class Test_user_action_executor_factory:
         configuration_inner = protocol_models.EditStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_EDIT,
             id="edit-strategy",
+            version="1.0.0",
             configuration=strategy_model,
         )
         user_action_model = self._user_action(action_identifier="ua-edit-strategy", configuration_inner=configuration_inner)
@@ -264,6 +265,7 @@ class Test_user_action_executor_factory:
         configuration_inner = protocol_models.DeleteStrategyConfiguration(
             action_type=protocol_models.UserActionType.STRATEGY_DELETE,
             id="del-strategy",
+            version="1.0.0",
         )
         user_action_model = self._user_action(action_identifier="ua-delete-strategy", configuration_inner=configuration_inner)
         resolved_executor_cls = executor_factory_module.user_action_executor_factory(user_action_model)

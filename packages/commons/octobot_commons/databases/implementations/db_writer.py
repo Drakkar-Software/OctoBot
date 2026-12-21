@@ -89,12 +89,12 @@ class DBWriter(base_database.BaseDatabase):
             return await self._database.upsert(table_name, row, query, uuid=uuid)
         if result := self.cache.cached_query(table_name, str(cache_query)):
             result.update(row)
-        else:
-            await self._buffer_row(
-                table_name, row, cache_query=cache_query, cache=False
-            )
-            self.cache.register(table_name, str(cache_query), result=row)
             return None
+        await self._buffer_row(
+            table_name, row, cache_query=cache_query, cache=False
+        )
+        self.cache.register(table_name, str(cache_query), result=row)
+        return None
 
     async def update_many(self, table_name: str, update_values: list):
         """

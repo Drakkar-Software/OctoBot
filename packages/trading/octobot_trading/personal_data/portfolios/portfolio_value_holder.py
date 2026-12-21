@@ -174,18 +174,25 @@ class PortfolioValueHolder:
             for currency in holdings.keys()
         }
 
-    def get_assets_holdings_value(self, assets, target_unit, init_price_fetchers=False):
+    def get_assets_holdings_value(
+        self, assets, target_unit, init_price_fetchers=False, use_available: bool = False,
+    ):
         total_value = constants.ZERO
         for asset, asset_holdings in self.portfolio_manager.portfolio.portfolio.items():
             if asset not in assets:
                 continue
+            holdings_quantity = (
+                asset_holdings.available if use_available else asset_holdings.total
+            )
             try:
                 total_value += self.value_converter.evaluate_value(
-                    asset, asset_holdings.total, raise_error=True,
+                    asset, holdings_quantity, raise_error=True,
                     target_currency=target_unit, init_price_fetchers=init_price_fetchers
                 )
             except errors.MissingPriceDataError:
-                self.logger.info(f"Missing {asset} price conversion, ignoring {float(asset_holdings.total)} holdings.")
+                self.logger.info(
+                    f"Missing {asset} price conversion, ignoring {float(holdings_quantity)} holdings."
+                )
         return total_value
 
     def _get_orders_delta(self, currency: str) -> decimal.Decimal:
@@ -461,20 +468,26 @@ class PortfolioValueHolder:
             or currency in self.portfolio_manager.portfolio_profitability.valuated_currencies
         )
 
-    def _get_total_holdings_value(self, coins_whitelist=None, traded_symbols_only=False) -> decimal.Decimal:
+    def _get_total_holdings_value(
+        self,
+        coins_whitelist=None,
+        traded_symbols_only=False,
+        use_available: bool = False,
+    ) -> decimal.Decimal:
         """
         Get the total holdings value
         :param coins_whitelist: the coins whitelist
         :param traded_symbols_only: when True, only consider traded symbols
+        :param use_available: when True, use available balances (traded/whitelist paths only)
         :return: the total holdings value
         """
         if coins_whitelist and not traded_symbols_only:
             total_holdings_value = self.get_assets_holdings_value(
-                coins_whitelist, self.portfolio_manager.reference_market
+                coins_whitelist, self.portfolio_manager.reference_market, use_available=use_available,
             )
         elif traded_symbols_only:
             total_holdings_value = self.get_traded_assets_holdings_value(
-                self.portfolio_manager.reference_market, coins_whitelist
+                self.portfolio_manager.reference_market, coins_whitelist, use_available=use_available,
             )
         else:
             # consider all assets for total_holdings_value
@@ -492,18 +505,31 @@ class PortfolioValueHolder:
         assets_in_open_orders = self._get_orders_delta(currency)
         return assets_in_open_orders
 
-    def _get_holdings_ratio_from_portfolio(self, currency, traded_symbols_only=False, include_assets_in_open_orders=False, coins_whitelist=None) -> decimal.Decimal:
+    def _get_holdings_ratio_from_portfolio(
+        self,
+        currency,
+        traded_symbols_only=False,
+        include_assets_in_open_orders=False,
+        coins_whitelist=None,
+        use_available: bool = False,
+    ) -> decimal.Decimal:
         """
         Get the holdings ratio from the portfolio
         :param currency: the currency to evaluate
         :param traded_symbols_only: when True, only consider traded symbols
         :param include_assets_in_open_orders: when True, include assets in open orders
         :param coins_whitelist: the coins whitelist
+        :param use_available: when True, use available balances for ratio numerator and denominator
         :return: the holdings ratio
         """
-        total_holdings_value = self._get_total_holdings_value(coins_whitelist=coins_whitelist, traded_symbols_only=traded_symbols_only)
+        total_holdings_value = self._get_total_holdings_value(
+            coins_whitelist=coins_whitelist,
+            traded_symbols_only=traded_symbols_only,
+            use_available=use_available,
+        )
 
-        currency_holdings = self.portfolio_manager.portfolio.get_currency_portfolio(currency).total
+        currency_portfolio = self.portfolio_manager.portfolio.get_currency_portfolio(currency)
+        currency_holdings = currency_portfolio.available if use_available else currency_portfolio.total
         if include_assets_in_open_orders:
             currency_holdings += self._get_total_holdings_in_open_orders(currency)
 
@@ -513,11 +539,17 @@ class PortfolioValueHolder:
             return currency_holdings_ratio
         return constants.ZERO
 
-    def get_traded_assets_holdings_value(self, unit: str, coins_whitelist: typing.Optional[typing.Iterable]) -> decimal.Decimal:
+    def get_traded_assets_holdings_value(
+        self,
+        unit: str,
+        coins_whitelist: typing.Optional[typing.Iterable],
+        use_available: bool = False,
+    ) -> decimal.Decimal:
         """
         Get the traded assets holdings value
         :param unit: the unit to evaluate
         :param coins_whitelist: the coins whitelist
+        :param use_available: when True, use available balances
         :return: the traded assets holdings value
         """
         assets = set()
@@ -528,11 +560,16 @@ class PortfolioValueHolder:
             if coins_whitelist is None or symbol.quote in coins_whitelist:
                 assets.add(symbol.quote)
         return self.get_assets_holdings_value(
-            assets, unit
+            assets, unit, use_available=use_available,
         )
 
     def get_holdings_ratio(
-        self, currency, traded_symbols_only=False, include_assets_in_open_orders=False, coins_whitelist=None
+        self,
+        currency,
+        traded_symbols_only=False,
+        include_assets_in_open_orders=False,
+        coins_whitelist=None,
+        use_available: bool = False,
     ) -> typing.Optional[decimal.Decimal]:
         raise NotImplementedError("get_holdings_ratio is not implemented")
 

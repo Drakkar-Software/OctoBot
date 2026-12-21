@@ -1,5 +1,6 @@
 import { TriangleAlert } from "lucide-react"
 
+import { OpenAPI } from "@/client"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,8 +14,8 @@ import {
 import {
   OCTOBOT_PLAY_STORE_URL,
   OCTOBOT_TESTFLIGHT_URL,
-  OCTOBOT_WEB_INTERFACE_URL,
 } from "@/lib/external-links"
+import { walletSecretOfficialPasteTargets } from "@/lib/wallet-secret-official-paste-targets"
 import type { WalletSecretType } from "@/lib/use-confirm-wallet-secret-copy"
 
 type ConfirmWalletSecretCopyDialogProps = {
@@ -45,6 +46,10 @@ export function ConfirmWalletSecretCopyDialog({
   onConfirm,
 }: ConfirmWalletSecretCopyDialogProps) {
   const { title, confirmLabel } = DIALOG_COPY[secretType]
+  const pasteTargets = walletSecretOfficialPasteTargets(
+    OpenAPI.BASE,
+    window.location.origin,
+  )
 
   const handleConfirm = () => {
     onConfirm()
@@ -59,8 +64,9 @@ export function ConfirmWalletSecretCopyDialog({
           <DialogDescription asChild>
             <div className="flex flex-col gap-3 pt-1 text-sm text-muted-foreground">
               <p>
-                Only paste this secret into the official OctoBot web interface or
-                mobile app.
+                Only paste this secret into the official OctoBot interfaces listed
+                below (hosted web app, this node&apos;s browser app, or the
+                official mobile apps).
               </p>
               <p>
                 Pasting it anywhere else is extremely dangerous. In 99% of
@@ -81,17 +87,19 @@ export function ConfirmWalletSecretCopyDialog({
           </span>
         </div>
         <div className="flex flex-col gap-3 text-sm">
-          <div className="flex flex-col gap-1">
-            <span className="font-medium">Official OctoBot web interface</span>
-            <a
-              href={OCTOBOT_WEB_INTERFACE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-md border bg-muted px-3 py-2 text-xs break-all hover:text-foreground"
-            >
-              <code>{OCTOBOT_WEB_INTERFACE_URL}</code>
-            </a>
-          </div>
+          {pasteTargets.map((target) => (
+            <div key={target.href} className="flex flex-col gap-1">
+              <span className="font-medium">{target.label}</span>
+              <a
+                href={target.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="rounded-md border bg-muted px-3 py-2 text-xs break-all hover:text-foreground"
+              >
+                <code>{target.href}</code>
+              </a>
+            </div>
+          ))}
           <p>
             <a
               href={OCTOBOT_PLAY_STORE_URL}

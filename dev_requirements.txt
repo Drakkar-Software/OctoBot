@@ -13,7 +13,9 @@ wheel
 
 pur
 
-pylint
+# pylint 4.2.1 / astroid 4.4.2 infer BaseDatabase.database() as BaseDatabase (false no-member)
+pylint==4.2.0
+astroid==4.4.1
 
 ruff==0.16.7
 PyYAML==6.0.3

@@ -187,6 +187,7 @@ class HistoricalConfigurationRebalanceActionsPlanner(
         if total_ratio == trading_constants.ZERO:
             return False
         min_trigger_ratio = self._get_config_min_ratio(config)
+        use_available = self.should_use_available_holdings_for_ratios()
         for asset_distrib in assets_distribution:
             base_target_ratio = decimal.Decimal(str(asset_distrib[rebalancer_enums.DistributionKeys.VALUE])) / total_ratio
             if self.client.reference_market_ratio < trading_constants.ONE:
@@ -196,6 +197,7 @@ class HistoricalConfigurationRebalanceActionsPlanner(
             coin_ratio = self._exchange_interface.portfolio.get_holdings_ratio(
                 asset_distrib[rebalancer_enums.DistributionKeys.NAME], traded_symbols_only=True,
                 include_assets_in_open_orders=False,
+                use_available=use_available,
             )
             if not (target_ratio - min_trigger_ratio <= coin_ratio <= target_ratio + min_trigger_ratio):
                 return False

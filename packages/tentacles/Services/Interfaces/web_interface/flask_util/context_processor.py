@@ -135,6 +135,9 @@ def register_context_processor(web_interface_instance):
             except (authentication.AuthenticationRequired, authentication.UnavailableError):
                 return ""
 
+        def is_community_authenticated():
+            return authentication.Authenticator.instance().is_logged_in()
+
         current_profile = models.get_current_profile()
         trading_mode = models.get_config_activated_trading_mode()
         selected_bot = models.get_selected_user_bot()
@@ -193,5 +196,6 @@ def register_context_processor(web_interface_instance):
             is_backtesting_enabled=models.is_backtesting_enabled(),
             is_advanced_interface_enabled=models.is_advanced_interface_enabled(),
             has_open_source_package=models.has_open_source_package,
+            is_community_authenticated=is_community_authenticated,
             critical_notifications=web_interface.get_critical_notifications(),
         )

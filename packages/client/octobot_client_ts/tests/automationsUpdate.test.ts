@@ -21,8 +21,13 @@ describe('automations.update() emits strategy_edit before automation_edit and fo
     const appended = await node.decryptedActions()
     expect(appended.map((a) => a.configuration.action_type)).toEqual(['strategy_edit', 'automation_edit'])
 
-    const strategyEdit = appended[0].configuration as { id: string; configuration: { version: string } }
+    const strategyEdit = appended[0].configuration as {
+      id: string
+      version: string
+      configuration: { version: string }
+    }
     expect(strategyEdit.id).toBe('s_1') // replace-by-id: the strategy's own id, not the automation id
+    expect(strategyEdit.version).toBe('1.0.1') // row lookup key, forwarded verbatim
     expect(strategyEdit.configuration.version).toBe('1.0.1') // forwarded verbatim — update() does not bump it
 
     const automationEdit = appended[1].configuration as { id: string; configuration: { strategy: { id: string; version: string; emit_signals: boolean } } }

@@ -14,9 +14,10 @@
 #  You should have received a copy of the GNU General Public
 #  License along with OctoBot. If not, see <https://www.gnu.org/licenses/>.
 
-"""Periodic community bot config/stats updates.
+"""DEPRECATED: periodic community bot config/stats updates.
 
-``CommunityBotStats`` is temporary until full migration to OctoBot v3 replaces this path.
+Community bot selector was removed; do not enable ``task_enabled``. Kept until Supabase
+community metrics are fully unplugged.
 """
 
 import asyncio
@@ -29,6 +30,7 @@ import octobot_trading.api as trading_api
 
 
 class CommunityBotStats:
+    """DEPRECATED: do not set ``task_enabled`` to True; pushes bot stats when logged in."""
 
     def __init__(self, octobot_api):
         self.octobot_api = octobot_api

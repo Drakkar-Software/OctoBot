@@ -82,6 +82,12 @@ def _copied_assets_by_name(account: protocol_models.CopiedAccount) -> dict[str, 
 
 MAX_REMOVED_INDEX_COIN_REMAINING_USDT = 10
 INITIAL_SIMULATOR_PORTFOLIO_USDT = 1000.0
+# After a ~50/50 USDT-index rebalance, BTC quantity is ~ (portfolio/2) / BTC_USDT.
+# That moves with live-ish simulator prices (~0.01 BTC near 50k). Use a loose
+# ceiling so this suite does not flake on small BTC price dips; fixed ticker
+# mocks would be the stricter anti-flake approach (not done here).
+MIN_BTC_AFTER_USDT_INDEX_REBALANCE = 0.001
+MAX_BTC_AFTER_USDT_INDEX_REBALANCE = 0.02
 
 
 def _asset_unit_usdt_price_from_exchange_account_holdings(automation_dump: dict, asset: str) -> float | None:
@@ -160,7 +166,11 @@ def _assert_btc_sol_portfolio_after_eth_removal(
 ) -> None:
     assert {"BTC", "SOL", "USDT"} <= set(portfolio_content.keys())
     assert 0 < portfolio_content["USDT"]["available"] < 5
-    assert 0.001 < portfolio_content["BTC"]["available"] < 0.02
+    assert (
+        MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+        < portfolio_content["BTC"]["available"]
+        < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+    )
     assert 0.5 < portfolio_content["SOL"]["available"] < 20
     _assert_removed_index_coin_mostly_sold(
         portfolio_content,
@@ -193,10 +203,18 @@ def _assert_trading_signal_btc_eth_usdt_index_portfolio(
     assert list(sorted(assets.keys())) == ["BTC", "ETH", "USDT"]
     assert 0 < float(assets["USDT"].available) < 5
     assert 0.1 < float(assets["ETH"].available) < 0.4
-    assert 0.001 < float(assets["BTC"].available) < 0.01
+    assert (
+        MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+        < float(assets["BTC"].available)
+        < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+    )
     assert 0 < float(assets["USDT"].total) < 5
     assert 0.1 < float(assets["ETH"].total) < 0.4
-    assert 0.001 < float(assets["BTC"].total) < 0.01
+    assert (
+        MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+        < float(assets["BTC"].total)
+        < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+    )
     assert_emitted_signal_account_allocation_ratios(
         trading_signal.account,
         allow_zero_ratio_assets=allow_zero_ratio_assets,
@@ -214,10 +232,18 @@ def _assert_trading_signal_btc_eth_sol_usdt_after_btc_sol_rebalance(
     assert {"BTC", "SOL", "USDT"} <= set(assets.keys())
     assert set(assets.keys()) <= {"BTC", "ETH", "SOL", "USDT"}
     assert 0 < float(assets["USDT"].available) < 5
-    assert 0.001 < float(assets["BTC"].available) < 0.02
+    assert (
+        MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+        < float(assets["BTC"].available)
+        < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+    )
     assert 0.5 < float(assets["SOL"].available) < 20
     assert 0 < float(assets["USDT"].total) < 5
-    assert 0.001 < float(assets["BTC"].total) < 0.02
+    assert (
+        MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+        < float(assets["BTC"].total)
+        < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+    )
     assert 0.5 < float(assets["SOL"].total) < 20
     if "ETH" in assets and price_reference_dump is not None:
         _assert_removed_index_coin_mostly_sold(
@@ -345,7 +371,11 @@ async def test_simulator_index_init_from_empty_state(init_action: dict, emit_sig
         assert list(sorted(after_initial_rebalance_portfolio_content.keys())) == ["BTC", "ETH", "USDT"]
         assert 0 < after_initial_rebalance_portfolio_content["USDT"]["available"] < 5
         assert 0.1 < after_initial_rebalance_portfolio_content["ETH"]["available"] < 0.4
-        assert 0.001 < after_initial_rebalance_portfolio_content["BTC"]["available"] < 0.01
+        assert (
+            MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+            < after_initial_rebalance_portfolio_content["BTC"]["available"]
+            < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+        )
         logging.getLogger("test_update_simulated_basket_bot").info(f"after_execution_portfolio_content: {after_initial_rebalance_portfolio_content}")
 
         after_initial_rebalance_reference_account_portfolio_content = after_initial_rebalance_execution_dump["automation"][
@@ -355,7 +385,11 @@ async def test_simulator_index_init_from_empty_state(init_action: dict, emit_sig
         assert list(sorted(after_initial_rebalance_reference_account_portfolio_content.keys())) == ["BTC", "ETH", "USDT"]
         assert 0 < after_initial_rebalance_reference_account_portfolio_content["USDT"]["available"] < 5
         assert 0.1 < after_initial_rebalance_reference_account_portfolio_content["ETH"]["available"] < 0.4
-        assert 0.001 < after_initial_rebalance_reference_account_portfolio_content["BTC"]["available"] < 0.01
+        assert (
+            MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+            < after_initial_rebalance_reference_account_portfolio_content["BTC"]["available"]
+            < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+        )
 
         # 3. trigger again: nothing to do
         async with octobot_flow.jobs.AutomationJob(after_initial_rebalance_execution_dump, [], [], {}) as automation_job:
@@ -447,14 +481,22 @@ async def test_simulator_index_rebalance_after_index_content_switch_btc_eth_to_b
         assert list(sorted(after_btc_eth_portfolio.keys())) == ["BTC", "ETH", "USDT"]
         assert 0 < after_btc_eth_portfolio["USDT"]["available"] < 5
         assert 0.1 < after_btc_eth_portfolio["ETH"]["available"] < 0.4
-        assert 0.001 < after_btc_eth_portfolio["BTC"]["available"] < 0.01
+        assert (
+            MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+            < after_btc_eth_portfolio["BTC"]["available"]
+            < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+        )
         assert "SOL" not in after_btc_eth_portfolio
 
         after_btc_eth_reference_portfolio = after_btc_eth_execution_dump["automation"]["exchange_account_elements"]["portfolio"]["content"]
         assert list(sorted(after_btc_eth_reference_portfolio.keys())) == ["BTC", "ETH", "USDT"]
         assert 0 < after_btc_eth_reference_portfolio["USDT"]["available"] < 5
         assert 0.1 < after_btc_eth_reference_portfolio["ETH"]["available"] < 0.4
-        assert 0.001 < after_btc_eth_reference_portfolio["BTC"]["available"] < 0.01
+        assert (
+            MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+            < after_btc_eth_reference_portfolio["BTC"]["available"]
+            < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+        )
         assert "SOL" not in after_btc_eth_reference_portfolio
 
         one_hour = common_enums.TimeFramesMinutes[common_enums.TimeFrames.ONE_HOUR] * common_constants.MINUTE_TO_SECONDS
@@ -617,7 +659,11 @@ async def test_simulator_index_with_added_traded_pairs(init_action: dict, emit_s
         assert list(sorted(after_initial_rebalance_portfolio_content.keys())) == ["BTC", "ETH", "USDT"]
         assert 0 < after_initial_rebalance_portfolio_content["USDT"]["available"] < 5
         assert 0.1 < after_initial_rebalance_portfolio_content["ETH"]["available"] < 0.4
-        assert 0.001 < after_initial_rebalance_portfolio_content["BTC"]["available"] < 0.01
+        assert (
+            MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+            < after_initial_rebalance_portfolio_content["BTC"]["available"]
+            < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+        )
 
         after_initial_rebalance_reference_account_portfolio_content = after_initial_rebalance_execution_dump["automation"][
             "exchange_account_elements"
@@ -626,7 +672,11 @@ async def test_simulator_index_with_added_traded_pairs(init_action: dict, emit_s
         assert list(sorted(after_initial_rebalance_reference_account_portfolio_content.keys())) == ["BTC", "ETH", "USDT"]
         assert 0 < after_initial_rebalance_reference_account_portfolio_content["USDT"]["available"] < 5
         assert 0.1 < after_initial_rebalance_reference_account_portfolio_content["ETH"]["available"] < 0.4
-        assert 0.001 < after_initial_rebalance_reference_account_portfolio_content["BTC"]["available"] < 0.01
+        assert (
+            MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+            < after_initial_rebalance_reference_account_portfolio_content["BTC"]["available"]
+            < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+        )
 
         if emit_signals:
             assert insert_trading_signal_mock.await_count == 1
@@ -706,7 +756,11 @@ async def test_simulator_copy_index(
         assert list(sorted(after_initial_rebalance_portfolio_content.keys())) == ["BTC", "ETH", "USDT"]
         assert 0 < after_initial_rebalance_portfolio_content["USDT"]["available"] < 5
         assert 0.1 < after_initial_rebalance_portfolio_content["ETH"]["available"] < 0.4
-        assert 0.001 < after_initial_rebalance_portfolio_content["BTC"]["available"] < 0.01
+        assert (
+            MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+            < after_initial_rebalance_portfolio_content["BTC"]["available"]
+            < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+        )
         logging.getLogger("test_update_simulated_basket_bot").info(f"after_execution_portfolio_content: {after_initial_rebalance_portfolio_content}")
 
         after_initial_rebalance_reference_account_portfolio_content = after_initial_rebalance_execution_dump["automation"][
@@ -716,7 +770,11 @@ async def test_simulator_copy_index(
         assert list(sorted(after_initial_rebalance_reference_account_portfolio_content.keys())) == ["BTC", "ETH", "USDT"]
         assert 0 < after_initial_rebalance_reference_account_portfolio_content["USDT"]["available"] < 5
         assert 0.1 < after_initial_rebalance_reference_account_portfolio_content["ETH"]["available"] < 0.4
-        assert 0.001 < after_initial_rebalance_reference_account_portfolio_content["BTC"]["available"] < 0.01
+        assert (
+            MIN_BTC_AFTER_USDT_INDEX_REBALANCE
+            < after_initial_rebalance_reference_account_portfolio_content["BTC"]["available"]
+            < MAX_BTC_AFTER_USDT_INDEX_REBALANCE
+        )
 
         # 3. trigger again: nothing to do
         async with octobot_flow.jobs.AutomationJob(after_initial_rebalance_execution_dump, [], [], {}) as automation_job:

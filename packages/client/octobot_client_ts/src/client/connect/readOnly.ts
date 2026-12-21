@@ -74,7 +74,7 @@ export interface ReadOnlyStrategiesApi {
   get(id: string, version?: string, opts?: CallOptions): Promise<ProtocolStrategy | null>
   create(strategy: ProtocolStrategy, opts?: CallOptions): Promise<ProposedAction>
   update(strategy: ProtocolStrategy, opts?: CallOptions): Promise<ProposedAction>
-  delete(id: string, opts?: CallOptions): Promise<ProposedAction>
+  delete(id: string, version: string, opts?: CallOptions): Promise<ProposedAction>
 }
 
 export type ReadOnlyOctoBotClient = {
@@ -200,8 +200,11 @@ function createReadOnlyStrategiesApi(session: ClientSession): ReadOnlyStrategies
     async update(strategy) {
       return proposalOf([{ configuration: buildEditStrategyConfig(strategy) }], `Update strategy "${strategy.name}"`)
     },
-    async delete(id) {
-      return proposalOf([{ configuration: buildDeleteStrategyConfig(id) }], `Delete strategy ${id}`)
+    async delete(id, version) {
+      return proposalOf(
+        [{ configuration: buildDeleteStrategyConfig(id, version) }],
+        `Delete strategy ${id}`,
+      )
     },
   }
 }

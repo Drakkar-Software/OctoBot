@@ -215,6 +215,9 @@ class AccountCopier:
             can_include_assets_in_open_orders_in_holdings_ratio=(
                 self._copy_settings.can_include_assets_in_open_orders_in_holdings_ratio
             ),
+            use_available_holdings_in_holdings_ratio=(
+                self._copy_settings.use_available_holdings_in_holdings_ratio
+            ),
             raise_all_order_errors=True,
             get_config=self._get_synthetic_config,
             get_previous_config=lambda: None, # not implemented for now
@@ -242,6 +245,9 @@ class AccountCopier:
             allow_skip_asset=self._copy_settings.allow_skip_asset,
             can_include_assets_in_open_orders_in_holdings_ratio=(
                 self._copy_settings.can_include_assets_in_open_orders_in_holdings_ratio
+            ),
+            use_available_holdings_in_holdings_ratio=(
+                self._copy_settings.use_available_holdings_in_holdings_ratio
             ),
         )
 

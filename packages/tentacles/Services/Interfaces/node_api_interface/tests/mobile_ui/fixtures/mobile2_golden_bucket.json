@@ -1,0 +1,22 @@
+{
+  "comment": "Schema 3 archive manifest. Regenerate with node scripts/mobile-ui/__tests__/regen-golden.mjs; copy to OctoBot mobile2_golden_bucket.json.",
+  "files": {
+    "index.html": "PGh0bWw+aGk8L2h0bWw+",
+    "_expo/static/js/web/entry-abc.js": "Y29uc29sZS5sb2coMSk=",
+    "assets/a.txt": "YQ==",
+    "assets/node_modules/@scope/pkg/a b.txt": "c2NvcGVk"
+  },
+  "bundleZipBase64": "UEsDBBQAAAAIAAAAIVBo/gFDEAAAAA4AAAAgAAAAX2V4cG8vc3RhdGljL2pzL3dlYi9lbnRyeS1hYmMuanNLzs8rzs9J1cvJT9cw1AQAUEsDBBQAAAAIAAAAIVBDvrfoAwAAAAEAAAAMAAAAYXNzZXRzL2EudHh0SwQAUEsDBBQAAAAIAAAAIVD3ZgeHCAAAAAYAAAAmAAAAYXNzZXRzL25vZGVfbW9kdWxlcy9Ac2NvcGUvcGtnL2EgYi50eHQrTs4vSE0BAFBLAwQUAAAACAAAACFQkN1etQ0AAAAPAAAACgAAAGluZGV4Lmh0bWyzySjJzbHLyLTRBzMAUEsBAhQAFAAAAAgAAAAhUGj+AUMQAAAADgAAACAAAAAAAAAAAAAAAAAAAAAAAF9leHBvL3N0YXRpYy9qcy93ZWIvZW50cnktYWJjLmpzUEsBAhQAFAAAAAgAAAAhUEO+t+gDAAAAAQAAAAwAAAAAAAAAAAAAAAAATgAAAGFzc2V0cy9hLnR4dFBLAQIUABQAAAAIAAAAIVD3ZgeHCAAAAAYAAAAmAAAAAAAAAAAAAAAAAHsAAABhc3NldHMvbm9kZV9tb2R1bGVzL0BzY29wZS9wa2cvYSBiLnR4dFBLAQIUABQAAAAIAAAAIVCQ3V61DQAAAA8AAAAKAAAAAAAAAAAAAAAAAMcAAABpbmRleC5odG1sUEsFBgAAAAAEAAQAFAEAAPwAAAAAAA==",
+  "manifest": {
+    "schema": 3,
+    "sequence": 1700000000,
+    "version": "da0ed8ac17b04632",
+    "files": [
+      {
+        "path": "bundle.zip",
+        "sha256": "be17e4f8d05b1f76b022c63ffaf20aa39e12138eb35119ae52a189c7d18dbf92",
+        "size": 550
+      }
+    ]
+  }
+}

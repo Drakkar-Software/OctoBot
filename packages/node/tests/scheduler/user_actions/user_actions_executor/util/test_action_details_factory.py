@@ -17,6 +17,7 @@
 import datetime
 
 import mock
+import pytest
 import octobot_flow.entities as flow_entities
 import octobot_flow.enums as flow_enums
 import octobot_protocol.models as protocol_models
@@ -368,10 +369,26 @@ class TestGenericProcessActionFactoryWithoutAccount:
             _WALLET_ADDRESS,
             automation_id="automation-1",
             strategy_id="strategy-1",
+            strategy_version="1.0.0",
         )
         assert "exchange_auth_data" not in process_action.dsl_script
         assert "user_id=" in process_action.dsl_script
         assert "sync_profile_id=" in process_action.dsl_script
+        assert "sync_profile_version=" in process_action.dsl_script
+
+    def test_raises_when_strategy_id_without_version(self):
+        generic_process_configuration = protocol_models.GenericProcessConfiguration(
+            configuration_type=protocol_models.ActionConfigurationType.GENERIC_PROCESS,
+        )
+        with pytest.raises(ValueError, match="strategy_version"):
+            action_details_factory_module.generic_process_action_factory(
+                _init_action(),
+                generic_process_configuration,
+                None,
+                _WALLET_ADDRESS,
+                automation_id="automation-1",
+                strategy_id="strategy-1",
+            )
 
 
 class TestGenericProcessActionFactoryWithEmbeddedProfileData:
