@@ -7,13 +7,20 @@ import octobot_protocol.models as protocol_models
 
 import octobot_node.scheduler.global_view.automation_trigger as automation_trigger_module
 
+_CHANGED_ORDERS_LOG_FORMAT = (
+    "Triggering automation from changed open orders "
+    "(account_id=%s, automation_id=%s, matched_orders=%s)"
+)
+
 
 def _automation_state(
     automation_id: str,
     *,
     account_id: str,
     order_ids: list[str],
+    symbols: list[str] | None = None,
 ) -> protocol_models.AutomationState:
+    resolved_symbols = symbols or ["BTC/USDT"] * len(order_ids)
     return protocol_models.AutomationState(
         id=automation_id,
         status=protocol_models.WorkflowStatus.RUNNING,
@@ -23,10 +30,18 @@ def _automation_state(
         ),
         exchange_account_ids=[account_id],
         orders=[
-            protocol_models.OrderSummary(id=order_id, symbol="BTC/USDT")
-            for order_id in order_ids
+            protocol_models.OrderSummary(id=order_id, symbol=symbol)
+            for order_id, symbol in zip(order_ids, resolved_symbols, strict=True)
         ],
     )
+
+
+def _changed_order_log_calls(mock_logger):
+    return [
+        call
+        for call in mock_logger.info.call_args_list
+        if call.args[0] == _CHANGED_ORDERS_LOG_FORMAT
+    ]
 
 
 @pytest.mark.asyncio
@@ -64,6 +79,19 @@ class TestAccountHasBoundRunningAutomation:
             ) is False
 
 
+class TestFormatMatchedOrdersForLog:
+    def test_sorts_by_id_and_symbol(self):
+        orders = [
+            protocol_models.OrderSummary(id="b-id", symbol="ETH/USDT"),
+            protocol_models.OrderSummary(id="a-id", symbol="BTC/USDT"),
+        ]
+        formatted = automation_trigger_module._format_matched_orders_for_log(orders)
+        assert formatted == "id=a-id symbol=BTC/USDT, id=b-id symbol=ETH/USDT"
+
+    def test_empty_list(self):
+        assert automation_trigger_module._format_matched_orders_for_log([]) == ""
+
+
 @pytest.mark.asyncio
 class TestTriggerAccountAutomations:
     async def test_triggers_only_matching_automation_sequentially(self):
@@ -78,6 +106,7 @@ class TestTriggerAccountAutomations:
             order_ids=["gv-order-stays-open"],
         )
         trigger_calls: list[str] = []
+        mock_logger = mock.Mock()
 
         async def _record_trigger(user_id: str, automation_id: str) -> None:
             trigger_calls.append(automation_id)
@@ -86,6 +115,10 @@ class TestTriggerAccountAutomations:
             automation_trigger_module,
             "scheduler_api",
         ) as scheduler_api_mock, mock.patch.object(
+            automation_trigger_module,
+            "_logger",
+            return_value=mock_logger,
+        ), mock.patch.object(
             automation_trigger_module,
             "_trigger_automation_and_wait",
             side_effect=_record_trigger,
@@ -99,6 +132,157 @@ class TestTriggerAccountAutomations:
                 {"gv-order-fill-1"},
             )
         assert trigger_calls == ["automation-gv-fill"]
+        log_calls = _changed_order_log_calls(mock_logger)
+        assert len(log_calls) == 1
+        assert log_calls[0].args[1:] == (
+            "acc-sim-1",
+            "automation-gv-fill",
+            "id=gv-order-fill-1 symbol=BTC/USDT",
+        )
+
+    async def test_no_log_or_trigger_when_no_matching_orders(self):
+        non_matching_automation = _automation_state(
+            "automation-gv-no-trigger",
+            account_id="acc-sim-1",
+            order_ids=["gv-order-stays-open"],
+        )
+        mock_logger = mock.Mock()
+        trigger_mock = mock.AsyncMock()
+        with mock.patch.object(
+            automation_trigger_module,
+            "scheduler_api",
+        ) as scheduler_api_mock, mock.patch.object(
+            automation_trigger_module,
+            "_logger",
+            return_value=mock_logger,
+        ), mock.patch.object(
+            automation_trigger_module,
+            "_trigger_automation_and_wait",
+            trigger_mock,
+        ):
+            scheduler_api_mock.get_automation_states = mock.AsyncMock(
+                return_value=[non_matching_automation],
+            )
+            await automation_trigger_module.trigger_account_automations(
+                "wallet-1",
+                "acc-sim-1",
+                {"gv-order-gone"},
+            )
+        trigger_mock.assert_not_awaited()
+        assert _changed_order_log_calls(mock_logger) == []
+
+    async def test_logs_all_matched_orders_on_one_automation(self):
+        matching_automation = _automation_state(
+            "automation-gv-fill",
+            account_id="acc-sim-1",
+            order_ids=["order-z", "order-a"],
+            symbols=["ETH/USDT", "BTC/USDT"],
+        )
+        mock_logger = mock.Mock()
+        with mock.patch.object(
+            automation_trigger_module,
+            "scheduler_api",
+        ) as scheduler_api_mock, mock.patch.object(
+            automation_trigger_module,
+            "_logger",
+            return_value=mock_logger,
+        ), mock.patch.object(
+            automation_trigger_module,
+            "_trigger_automation_and_wait",
+            mock.AsyncMock(),
+        ):
+            scheduler_api_mock.get_automation_states = mock.AsyncMock(
+                return_value=[matching_automation],
+            )
+            await automation_trigger_module.trigger_account_automations(
+                "wallet-1",
+                "acc-sim-1",
+                {"order-z", "order-a"},
+            )
+        log_calls = _changed_order_log_calls(mock_logger)
+        assert len(log_calls) == 1
+        assert log_calls[0].args[1:] == (
+            "acc-sim-1",
+            "automation-gv-fill",
+            "id=order-a symbol=BTC/USDT, id=order-z symbol=ETH/USDT",
+        )
+
+    async def test_logs_and_triggers_once_per_matching_automation(self):
+        automation_a = _automation_state(
+            "automation-a",
+            account_id="acc-sim-1",
+            order_ids=["changed-a"],
+        )
+        automation_b = _automation_state(
+            "automation-b",
+            account_id="acc-sim-1",
+            order_ids=["changed-b"],
+        )
+        trigger_calls: list[str] = []
+        mock_logger = mock.Mock()
+
+        async def _record_trigger(user_id: str, automation_id: str) -> None:
+            trigger_calls.append(automation_id)
+
+        with mock.patch.object(
+            automation_trigger_module,
+            "scheduler_api",
+        ) as scheduler_api_mock, mock.patch.object(
+            automation_trigger_module,
+            "_logger",
+            return_value=mock_logger,
+        ), mock.patch.object(
+            automation_trigger_module,
+            "_trigger_automation_and_wait",
+            side_effect=_record_trigger,
+        ):
+            scheduler_api_mock.get_automation_states = mock.AsyncMock(
+                return_value=[automation_a, automation_b],
+            )
+            await automation_trigger_module.trigger_account_automations(
+                "wallet-1",
+                "acc-sim-1",
+                {"changed-a", "changed-b"},
+            )
+        assert trigger_calls == ["automation-a", "automation-b"]
+        log_calls = _changed_order_log_calls(mock_logger)
+        assert len(log_calls) == 2
+        assert log_calls[0].args[1:] == (
+            "acc-sim-1",
+            "automation-a",
+            "id=changed-a symbol=BTC/USDT",
+        )
+        assert log_calls[1].args[1:] == (
+            "acc-sim-1",
+            "automation-b",
+            "id=changed-b symbol=BTC/USDT",
+        )
+
+    async def test_empty_changed_order_ids_does_not_log_or_trigger(self):
+        mock_logger = mock.Mock()
+        trigger_mock = mock.AsyncMock()
+        get_states_mock = mock.AsyncMock()
+        with mock.patch.object(
+            automation_trigger_module,
+            "scheduler_api",
+        ) as scheduler_api_mock, mock.patch.object(
+            automation_trigger_module,
+            "_logger",
+            return_value=mock_logger,
+        ), mock.patch.object(
+            automation_trigger_module,
+            "_trigger_automation_and_wait",
+            trigger_mock,
+        ):
+            scheduler_api_mock.get_automation_states = get_states_mock
+            await automation_trigger_module.trigger_account_automations(
+                "wallet-1",
+                "acc-sim-1",
+                set(),
+            )
+        get_states_mock.assert_not_awaited()
+        trigger_mock.assert_not_awaited()
+        mock_logger.info.assert_not_called()
 
 
 @pytest.mark.asyncio

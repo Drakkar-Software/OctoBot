@@ -52,7 +52,8 @@ class TestUserActionConfiguration(unittest.TestCase):
                 signal_payload = None,
                 account_ids = [
                     ''
-                    ]
+                    ],
+                version = ''
             )
         else:
             return UserActionConfiguration(
@@ -72,6 +73,7 @@ class TestUserActionConfiguration(unittest.TestCase):
                 account_ids = [
                     ''
                     ],
+                version = '',
         )
         """
 

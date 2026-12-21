@@ -21,11 +21,16 @@ import octobot_services.constants as services_constants
 import tentacles.Services.Services_bases as Service_bases
 
 
+def build_node_web_ui_url() -> str:
+    node_api_service = Service_bases.NodeApiService.instance()
+    return f"{node_api_service.get_node_api_url().rstrip('/')}/app"
+
+
 def get_node_web_ui_url() -> typing.Optional[str]:
     node_api_service = Service_bases.NodeApiService.instance()
     if not Service_bases.NodeApiService.get_is_enabled(node_api_service.config):
         return None
-    return f"{node_api_service.get_node_api_url().rstrip('/')}/app"
+    return build_node_web_ui_url()
 
 
 def get_node_local_endpoint() -> tuple[str, int]:

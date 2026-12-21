@@ -13,6 +13,8 @@
 #
 #  You should have received a copy of the GNU Lesser General Public
 #  License along with this library.
+import datetime
+import time
 import typing
 
 import octobot_commons.constants as common_constants
@@ -559,6 +561,39 @@ class EvaluatorOperator(
             )
         param_by_name = self.get_computed_value_by_parameter()
         evaluator_class = self.get_evaluator_class()
+        remaining_waiting_time = self.remaining_waiting_time(param_by_name)
+        if remaining_waiting_time is not None and remaining_waiting_time > 0:
+            current_time = time.time()
+            next_accepted_at = datetime.datetime.fromtimestamp(
+                current_time + remaining_waiting_time,
+                tz=datetime.timezone.utc,
+            ).isoformat()
+            time_frames = self._get_time_frames_param(param_by_name)
+            cryptocurrency_override = param_by_name.get(CRYPTOCURRENCY_PARAM)
+            if issubclass(evaluator_class, evaluators.StrategyEvaluator):
+                symbols = self._get_strategy_symbols_from_dynamic_dependencies(param_by_name)
+            else:
+                symbols = self._get_symbols_param(param_by_name)
+            reset_to_id = self.get_injected_reset_to_id(param_by_name)
+            self._get_logger().info(
+                "Skipping evaluator trigger while waiting interval remains "
+                "(evaluator=%s, exchange=%s, symbols=%s, time_frames=%s, "
+                "cryptocurrency=%s, remaining_seconds=%s, next_accepted_at=%s)",
+                evaluator_class.get_name(),
+                exchange_manager.exchange_name,
+                symbols,
+                time_frames,
+                cryptocurrency_override,
+                remaining_waiting_time,
+                next_accepted_at,
+            )
+            self.value = self.create_re_callable_result_dict(
+                self.get_name(),
+                waiting_time=remaining_waiting_time,
+                last_execution_time=current_time,
+                reset_to_id=reset_to_id,
+            )
+            return
         time_frames = self._get_time_frames_param(param_by_name)
         cryptocurrency_override = param_by_name.get(CRYPTOCURRENCY_PARAM)
         if issubclass(evaluator_class, evaluators.StrategyEvaluator):

@@ -139,7 +139,10 @@ function resolveOrdersFromSummaries(
   const ordersById = new Map<string, Order>()
   for (const order of orders) {
     ordersById.set(order.id, order)
-    ordersById.set(order.exchange_id, order)
+    const exchangeId = order.exchange_id
+    if (exchangeId) {
+      ordersById.set(exchangeId, order)
+    }
   }
 
   const resolved: Order[] = []

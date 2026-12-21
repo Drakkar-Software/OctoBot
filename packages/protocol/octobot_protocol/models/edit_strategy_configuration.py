@@ -31,8 +31,9 @@ class EditStrategyConfiguration(BaseModel):
     """ # noqa: E501
     action_type: UserActionType = Field(description="strategy_edit")
     id: StrictStr
+    version: StrictStr
     configuration: Strategy
-    __properties: ClassVar[List[str]] = ["action_type", "id", "configuration"]
+    __properties: ClassVar[List[str]] = ["action_type", "id", "version", "configuration"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -90,6 +91,7 @@ class EditStrategyConfiguration(BaseModel):
         _obj = cls.model_validate({
             "action_type": obj.get("action_type"),
             "id": obj.get("id"),
+            "version": obj.get("version"),
             "configuration": Strategy.from_dict(obj["configuration"]) if obj.get("configuration") is not None else None
         })
         return _obj

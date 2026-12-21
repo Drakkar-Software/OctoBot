@@ -11,7 +11,7 @@ Name | Type | Description | Notes
 **price** | **float** |  | 
 **quantity** | **float** |  | 
 **filled** | **float** |  | 
-**exchange_id** | **str** |  | 
+**exchange_id** | **str** |  | [optional] 
 **side** | [**Side**](Side.md) |  | 
 **type** | [**OrderType**](OrderType.md) |  | 
 **trigger_above** | **bool** |  | [optional] 

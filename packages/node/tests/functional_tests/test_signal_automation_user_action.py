@@ -108,6 +108,7 @@ class TestExecuteUserActionSignalAutomationFailureReporting:
 class TestExecuteUserActionSignalAutomationExecutionResults:
     async def test_actions_signal_reports_not_enough_funds_on_user_action(
         self,
+        tmp_path,
         temp_dbos_scheduler_signal_automation_user_action,
     ):
         import asyncio
@@ -169,46 +170,43 @@ class TestExecuteUserActionSignalAutomationExecutionResults:
                     ),
                 ),
             ),
-            mock.patch(
-                "octobot_sync.sync.collection_providers.StrategyProvider.instance",
-                return_value=mock.Mock(
-                    get_item=mock.Mock(
-                        return_value=grid_sim_util.seeded_grid_strategy_for_functional_wallet(
-                            stored_strategy_id=grid_sim_util.SIMULATOR_GRID_DEFAULT_STRATEGY_ID,
-                        ),
-                    ),
-                ),
-            ),
             mock.patch.object(octobot_node_config.settings, "TASKS_SERVER_RSA_PRIVATE_KEY", None),
             mock.patch.object(octobot_node_config.settings, "TASKS_SERVER_ECDSA_PRIVATE_KEY", None),
         ):
-            workflow_common_module.seed_empty_account_trading_state(user_id, _GRID_ACCOUNT_ID)
-            await asyncio.wait_for(
-                workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                    temp_dbos_scheduler_signal_automation_user_action,
-                    create_user_action,
-                    user_id,
-                ),
-                timeout=120.0,
-            )
-            await workflow_common_module.wait_for_latest_automation_exchange_elements_until(
-                temp_dbos_scheduler_signal_automation_user_action,
-                _GRID_AUTOMATION_CONFIGURATION_ID,
-                lambda elements: grid_sim_util.is_simulator_grid_baseline_exactly_one_trade(
-                    *workflow_common_module.buy_sell_trade_counts_from_exchange_elements(elements),
-                ),
-                workflow_common_module.functional_timeout_seconds(20.0),
-                "simulator grid baseline",
+            with workflow_common_module.use_seeded_functional_strategy_provider(
+                base_folder=tmp_path / "functional-strategies",
                 user_id=user_id,
-                account_id=_GRID_ACCOUNT_ID,
-                require_account_trading_open_orders=True,
-            )
-            signal_user_action = workflow_common_module.build_actions_signal_user_action(
-                automation_id=_GRID_AUTOMATION_CONFIGURATION_ID,
-                user_action_id="ua-signal-not-enough-funds",
-                signal_payload=[{"signal": "SYMBOL=BTC/USDC\nSIGNAL=buy\nVOLUME=0.01"}],
-            )
-            await _run_user_action_to_completion(user_id, signal_user_action)
+                strategies=grid_sim_util.seeded_grid_strategy_for_functional_wallet(
+                    stored_strategy_id=grid_sim_util.SIMULATOR_GRID_DEFAULT_STRATEGY_ID,
+                ),
+            ):
+                workflow_common_module.seed_empty_account_trading_state(user_id, _GRID_ACCOUNT_ID)
+                await asyncio.wait_for(
+                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                        temp_dbos_scheduler_signal_automation_user_action,
+                        create_user_action,
+                        user_id,
+                    ),
+                    timeout=120.0,
+                )
+                await workflow_common_module.wait_for_latest_automation_exchange_elements_until(
+                    temp_dbos_scheduler_signal_automation_user_action,
+                    _GRID_AUTOMATION_CONFIGURATION_ID,
+                    lambda elements: grid_sim_util.is_simulator_grid_baseline_exactly_one_trade(
+                        *workflow_common_module.buy_sell_trade_counts_from_exchange_elements(elements),
+                    ),
+                    workflow_common_module.functional_timeout_seconds(20.0),
+                    "simulator grid baseline",
+                    user_id=user_id,
+                    account_id=_GRID_ACCOUNT_ID,
+                    require_account_trading_open_orders=True,
+                )
+                signal_user_action = workflow_common_module.build_actions_signal_user_action(
+                    automation_id=_GRID_AUTOMATION_CONFIGURATION_ID,
+                    user_action_id="ua-signal-not-enough-funds",
+                    signal_payload=[{"signal": "SYMBOL=BTC/USDC\nSIGNAL=buy\nVOLUME=0.01"}],
+                )
+                await _run_user_action_to_completion(user_id, signal_user_action)
 
         listed_user_actions = await scheduler_api.list_user_actions(user_id, active_only=True)
         listed_user_action = next(
@@ -228,6 +226,7 @@ class TestExecuteUserActionSignalAutomationExecutionResults:
 
     async def test_actions_signal_reports_execution_timeout_when_callback_missing(
         self,
+        tmp_path,
         temp_dbos_scheduler_signal_automation_user_action,
     ):
         import asyncio
@@ -291,16 +290,6 @@ class TestExecuteUserActionSignalAutomationExecutionResults:
                     ),
                 ),
             ),
-            mock.patch(
-                "octobot_sync.sync.collection_providers.StrategyProvider.instance",
-                return_value=mock.Mock(
-                    get_item=mock.Mock(
-                        return_value=grid_sim_util.seeded_grid_strategy_for_functional_wallet(
-                            stored_strategy_id=grid_sim_util.SIMULATOR_GRID_DEFAULT_STRATEGY_ID,
-                        ),
-                    ),
-                ),
-            ),
             mock.patch.object(octobot_node_config.settings, "TASKS_SERVER_RSA_PRIVATE_KEY", None),
             mock.patch.object(octobot_node_config.settings, "TASKS_SERVER_ECDSA_PRIVATE_KEY", None),
             mock.patch.object(octobot_node_constants, "SIGNAL_EXECUTION_RESULT_TIMEOUT_SECONDS", 0.2),
@@ -309,27 +298,34 @@ class TestExecuteUserActionSignalAutomationExecutionResults:
                 side_effect=node_errors.SignalExecutionResultTimeoutError("simulated timeout"),
             ),
         ):
-            workflow_common_module.seed_empty_account_trading_state(user_id, _GRID_ACCOUNT_ID)
-            await asyncio.wait_for(
-                workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
-                    temp_dbos_scheduler_signal_automation_user_action,
-                    create_user_action,
-                    user_id,
+            with workflow_common_module.use_seeded_functional_strategy_provider(
+                base_folder=tmp_path / "functional-strategies",
+                user_id=user_id,
+                strategies=grid_sim_util.seeded_grid_strategy_for_functional_wallet(
+                    stored_strategy_id=grid_sim_util.SIMULATOR_GRID_DEFAULT_STRATEGY_ID,
                 ),
-                timeout=120.0,
-            )
-            await signal_bot_sim_util.wait_for_signal_exchange_context_ready(
-                temp_dbos_scheduler_signal_automation_user_action,
-                _GRID_AUTOMATION_CONFIGURATION_ID,
-                user_id,
-                workflow_common_module.functional_timeout_seconds(20.0),
-            )
-            signal_user_action = workflow_common_module.build_actions_signal_user_action(
-                automation_id=_GRID_AUTOMATION_CONFIGURATION_ID,
-                user_action_id="ua-signal-timeout",
-                signal_payload=[{"signal": "SYMBOL=BTC/USDC\nSIGNAL=buy\nVOLUME=0.01"}],
-            )
-            await _run_user_action_to_completion(user_id, signal_user_action)
+            ):
+                workflow_common_module.seed_empty_account_trading_state(user_id, _GRID_ACCOUNT_ID)
+                await asyncio.wait_for(
+                    workflow_common_module.enqueue_user_action_workflow_and_await_terminal_result(
+                        temp_dbos_scheduler_signal_automation_user_action,
+                        create_user_action,
+                        user_id,
+                    ),
+                    timeout=120.0,
+                )
+                await signal_bot_sim_util.wait_for_signal_exchange_context_ready(
+                    temp_dbos_scheduler_signal_automation_user_action,
+                    _GRID_AUTOMATION_CONFIGURATION_ID,
+                    user_id,
+                    workflow_common_module.functional_timeout_seconds(20.0),
+                )
+                signal_user_action = workflow_common_module.build_actions_signal_user_action(
+                    automation_id=_GRID_AUTOMATION_CONFIGURATION_ID,
+                    user_action_id="ua-signal-timeout",
+                    signal_payload=[{"signal": "SYMBOL=BTC/USDC\nSIGNAL=buy\nVOLUME=0.01"}],
+                )
+                await _run_user_action_to_completion(user_id, signal_user_action)
 
         listed_user_actions = await scheduler_api.list_user_actions(user_id, active_only=True)
         listed_user_action = next(

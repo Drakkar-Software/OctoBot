@@ -30,7 +30,8 @@ class DeleteStrategyConfiguration(BaseModel):
     """ # noqa: E501
     action_type: UserActionType = Field(description="strategy_delete")
     id: StrictStr
-    __properties: ClassVar[List[str]] = ["action_type", "id"]
+    version: StrictStr
+    __properties: ClassVar[List[str]] = ["action_type", "id", "version"]
 
     model_config = ConfigDict(
         validate_by_name=True,
@@ -84,7 +85,8 @@ class DeleteStrategyConfiguration(BaseModel):
 
         _obj = cls.model_validate({
             "action_type": obj.get("action_type"),
-            "id": obj.get("id")
+            "id": obj.get("id"),
+            "version": obj.get("version")
         })
         return _obj
 

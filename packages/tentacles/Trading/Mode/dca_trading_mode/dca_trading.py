@@ -818,6 +818,7 @@ class DCATradingMode(trading_modes.AbstractTradingMode):
     MODE_PRODUCER_CLASSES = [DCATradingModeProducer]
     MODE_CONSUMER_CLASSES = [DCATradingModeConsumer]
     SUPPORTS_INITIAL_PORTFOLIO_OPTIMIZATION = True
+    ENABLE_INITIAL_PORTFOLIO_OPTIMIZATION_BY_DEFAULT = False
     SUPPORTS_HEALTH_CHECK = True
     DEFAULT_HEALTH_CHECK_SELL_ORPHAN_FUNDS_RATIO_THRESHOLD = decimal.Decimal("0.1")  # 10%
     HEALTH_CHECK_FILL_ORDERS_TIMEOUT = 20
@@ -1156,6 +1157,9 @@ class DCATradingMode(trading_modes.AbstractTradingMode):
     def get_tentacle_config_traded_symbols(cls, trading_config: dict, reference_market: str) -> list[str]:
         trading_pairs = trading_config.get(cls.TRADING_PAIRS) or []
         return list_util.deduplicate([symbol for symbol in trading_pairs if symbol])
+
+    def should_honor_dsl_waiting_interval_on_recall(self) -> bool:
+        return self.trigger_mode is TriggerMode.TIME_BASED
 
     def get_time_before_next_execution(self) -> float:
         if self.trigger_mode is TriggerMode.TIME_BASED:

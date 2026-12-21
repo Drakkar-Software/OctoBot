@@ -96,11 +96,20 @@ class SyncProfileBackend(abstract_profile_backend_module.AbstractProfileBackend)
         self._validate_profile_data(profile_data)
         strategy = self._profile_data_to_strategy(profile_data, profile)
         strategy_provider = self._get_strategy_provider()
-        import octobot_sync.sync.collection_backend.errors as collection_errors
 
-        try:
-            strategy_provider.update_item(self._sync_user_id, strategy)
-        except collection_errors.ItemNotFoundError:
+        existing_matches = self._strategies_with_logical_id(strategy.id)
+        if len(existing_matches) > 1:
+            raise errors.ProfileDataError(
+                f"Multiple strategy versions exist for profile id {strategy.id!r}; "
+                "sync profiles require a single version per profile id."
+            )
+        if len(existing_matches) == 1:
+            strategy_provider.update_item(
+                self._sync_user_id,
+                strategy,
+                lookup_version=existing_matches[0].version,
+            )
+        else:
             strategy_provider.create_item(self._sync_user_id, strategy)
         sync_profile = typing.cast(sync_profile_module.SyncProfile, profile)
         sync_profile.set_profile_data(profile_data)
@@ -114,7 +123,17 @@ class SyncProfileBackend(abstract_profile_backend_module.AbstractProfileBackend)
             raise errors.ProfileDataError(
                 "Sync profile delete requires a configured wallet user id"
             )
-        self._get_strategy_provider().delete_item(self._sync_user_id, profile_id)
+        stored_strategy = self._resolve_single_profile_strategy(profile_id)
+        if stored_strategy is None:
+            raise errors.ProfileDataError(
+                f"Sync profile {profile_id!r} not found for user {self._sync_user_id!r}"
+            )
+        import octobot_sync.sync.collection_providers.strategy_keys as strategy_keys
+
+        self._get_strategy_provider().delete_item(
+            self._sync_user_id,
+            strategy_keys.strategy_item_key_from_strategy(stored_strategy),
+        )
 
     def list_profile_ids(
         self,
@@ -123,7 +142,9 @@ class SyncProfileBackend(abstract_profile_backend_module.AbstractProfileBackend)
     ) -> list[str]:
         if not self._is_sync_available():
             return []
-        return [strategy.id for strategy in self._list_profile_strategies()]
+        return list(
+            dict.fromkeys(strategy.id for strategy in self._list_profile_strategies())
+        )
 
     def duplicate_profile(
         self,
@@ -218,12 +239,27 @@ class SyncProfileBackend(abstract_profile_backend_module.AbstractProfileBackend)
             if self._is_profile_strategy(strategy)
         ]
 
-    def _get_strategy(self, profile_id: str):
-        try:
-            strategy = self._get_strategy_provider().get_item(
-                self._sync_user_id, profile_id
+    def _strategies_with_logical_id(self, profile_id: str) -> list:
+        return [
+            strategy
+            for strategy in self._list_profile_strategies()
+            if strategy.id == profile_id
+        ]
+
+    def _resolve_single_profile_strategy(self, profile_id: str):
+        matches = self._strategies_with_logical_id(profile_id)
+        if not matches:
+            return None
+        if len(matches) > 1:
+            raise errors.ProfileDataError(
+                f"Multiple strategy versions exist for profile id {profile_id!r}; "
+                "sync profiles require a single version per profile id."
             )
-        except Exception:
+        return matches[0]
+
+    def _get_strategy(self, profile_id: str):
+        strategy = self._resolve_single_profile_strategy(profile_id)
+        if strategy is None:
             return None
         if not self._is_profile_strategy(strategy):
             return None

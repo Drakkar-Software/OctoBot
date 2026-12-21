@@ -577,6 +577,31 @@ async def test_get_holdings_ratio_from_portfolio(backtesting_trader, currency, t
         assert result == constants.ZERO
 
 
+async def test_get_holdings_ratio_use_available_vs_total(backtesting_trader):
+    config, exchange_manager, trader = backtesting_trader
+    portfolio_manager = exchange_manager.exchange_personal_data.portfolio_manager
+    portfolio_value_holder = portfolio_manager.portfolio_value_holder
+
+    portfolio_manager.portfolio.update_portfolio_from_balance({
+        'BTC': {'available': decimal.Decimal("1"), 'total': decimal.Decimal("1")},
+        'USDT': {'available': decimal.Decimal("100"), 'total': decimal.Decimal("400")},
+    }, True)
+
+    exchange_manager.exchange_config.traded_symbols = [commons_symbols.parse_symbol("BTC/USDT")]
+    exchange_manager.client_symbols.append("BTC/USDT")
+    portfolio_value_holder.value_converter.last_prices_by_trading_pair["BTC/USDT"] = decimal.Decimal("1000")
+    portfolio_value_holder.value_converter.missing_currency_data_in_exchange.discard("USDT")
+    portfolio_value_holder.sync_portfolio_current_value_using_available_currencies_values(init_price_fetchers=False)
+
+    ratio_total_btc = portfolio_value_holder.get_holdings_ratio(
+        "BTC", traded_symbols_only=True, use_available=False,
+    )
+    ratio_available_btc = portfolio_value_holder.get_holdings_ratio(
+        "BTC", traded_symbols_only=True, use_available=True,
+    )
+    assert ratio_available_btc > ratio_total_btc
+
+
 @pytest.mark.parametrize("backtesting_exchange_manager", ["spot", "margin", "futures", "options"], indirect=True)
 @pytest.mark.parametrize("coins_whitelist,traded_symbols_only,use_portfolio_current_value", [
     (None, False, True),

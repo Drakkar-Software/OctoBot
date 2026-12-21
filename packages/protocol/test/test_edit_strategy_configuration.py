@@ -37,6 +37,7 @@ class TestEditStrategyConfiguration(unittest.TestCase):
             return EditStrategyConfiguration(
                 action_type = 'automation_create',
                 id = '',
+                version = '',
                 configuration = octobot_protocol.models.strategy.Strategy(
                     id = '', 
                     version = '', 
@@ -51,6 +52,7 @@ class TestEditStrategyConfiguration(unittest.TestCase):
             return EditStrategyConfiguration(
                 action_type = 'automation_create',
                 id = '',
+                version = '',
                 configuration = octobot_protocol.models.strategy.Strategy(
                     id = '', 
                     version = '', 

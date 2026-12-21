@@ -61,14 +61,14 @@ class TestAccountTradingState(unittest.TestCase):
                                 id = '', 
                                 active_order_swap_strategy = octobot_protocol.models.active_order_swap_strategy.ActiveOrderSwapStrategy(
                                     type = 'StopFirstActiveOrderSwapStrategy', 
-                                    trigger_price_configuration = octobot_protocol.models.trigger_price_configuration.trigger_price_configuration(), 
+                                    trigger_price_configuration = '', 
                                     timeout = 1.337, ), ), 
                             trailing_profile = octobot_protocol.models.trailing_profile.TrailingProfile(
                                 type = 'filled_take_profit', 
-                                specifics = octobot_protocol.models.trigger_price_configuration.trigger_price_configuration(), ), 
+                                specifics = octobot_protocol.models.specifics.specifics(), ), 
                             cancel_policy = octobot_protocol.models.cancel_policy.CancelPolicy(
                                 type = 'ExpirationTimeOrderCancelPolicy', 
-                                specifics = octobot_protocol.models.trigger_price_configuration.trigger_price_configuration(), ), 
+                                specifics = octobot_protocol.models.specifics.specifics(), ), 
                             chained_orders = [
                                 octobot_protocol.models.order.Order(
                                     id = '', 
@@ -150,14 +150,14 @@ class TestAccountTradingState(unittest.TestCase):
                                 id = '', 
                                 active_order_swap_strategy = octobot_protocol.models.active_order_swap_strategy.ActiveOrderSwapStrategy(
                                     type = 'StopFirstActiveOrderSwapStrategy', 
-                                    trigger_price_configuration = octobot_protocol.models.trigger_price_configuration.trigger_price_configuration(), 
+                                    trigger_price_configuration = '', 
                                     timeout = 1.337, ), ), 
                             trailing_profile = octobot_protocol.models.trailing_profile.TrailingProfile(
                                 type = 'filled_take_profit', 
-                                specifics = octobot_protocol.models.trigger_price_configuration.trigger_price_configuration(), ), 
+                                specifics = octobot_protocol.models.specifics.specifics(), ), 
                             cancel_policy = octobot_protocol.models.cancel_policy.CancelPolicy(
                                 type = 'ExpirationTimeOrderCancelPolicy', 
-                                specifics = octobot_protocol.models.trigger_price_configuration.trigger_price_configuration(), ), 
+                                specifics = octobot_protocol.models.specifics.specifics(), ), 
                             chained_orders = [
                                 octobot_protocol.models.order.Order(
                                     id = '', 

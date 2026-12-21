@@ -242,10 +242,13 @@ class OrdersManager(util.Initializable):
         return order_id in set(self.orders.keys())
 
     def remove_order_instance(self, order):
+        had_pending_order = self._get_pending_order(order, True) is not None
+        removed_from_open_orders = False
         if self.has_order(order.order_id):
             self.orders.pop(order.order_id, None)
             order.clear()
-        else:
+            removed_from_open_orders = True
+        if not removed_from_open_orders and not had_pending_order:
             self.logger.warning(f"Attempt to remove an order that is not in orders_manager: "
                                 f"{order.order_type.name if order.order_type else ''} "
                                 f"{order.symbol}: {order.origin_quantity} at {order.origin_price} "

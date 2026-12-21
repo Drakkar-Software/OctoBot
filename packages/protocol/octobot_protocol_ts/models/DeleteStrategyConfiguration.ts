@@ -21,6 +21,7 @@ export class DeleteStrategyConfiguration {
     */
     'action_type': 'strategy_delete';
     'id': string;
+    'version': string;
 
     static readonly discriminator: string | undefined = undefined;
 
@@ -36,6 +37,12 @@ export class DeleteStrategyConfiguration {
         {
             "name": "id",
             "baseName": "id",
+            "type": "string",
+            "format": ""
+        },
+        {
+            "name": "version",
+            "baseName": "version",
             "type": "string",
             "format": ""
         }    ];

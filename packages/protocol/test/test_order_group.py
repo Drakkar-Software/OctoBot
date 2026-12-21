@@ -39,7 +39,7 @@ class TestOrderGroup(unittest.TestCase):
                 type = 'BalancedTakeProfitAndStopOrderGroup',
                 active_order_swap_strategy = octobot_protocol.models.active_order_swap_strategy.ActiveOrderSwapStrategy(
                     type = 'StopFirstActiveOrderSwapStrategy', 
-                    trigger_price_configuration = octobot_protocol.models.trigger_price_configuration.trigger_price_configuration(), 
+                    trigger_price_configuration = '', 
                     timeout = 1.337, )
             )
         else:

@@ -25,7 +25,7 @@ describe('a read-only client issues zero writes when every write method is calle
       await client.automations.stop('auto1'),
       await client.strategies.create(dca),
       await client.strategies.update(dca),
-      await client.strategies.delete(dca.id),
+      await client.strategies.delete(dca.id, dca.version),
     ]
 
     // Every write method returns a ProposedAction instead of performing a

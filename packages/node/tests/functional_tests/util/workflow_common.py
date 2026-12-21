@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime
 import json
 import os
@@ -12,7 +13,10 @@ import time
 import typing
 import uuid
 
+import pathlib
+
 import dbos
+import mock
 import pytest
 
 import octobot_sync.chain.evm as sync_evm_module
@@ -50,6 +54,16 @@ SIMULATOR_GRID_TEST_COMMUNITY_USER_ID = sync_server_module.derive_user_id(
 DEFAULT_WORKFLOW_POLL_INTERVAL_SECONDS = 0.5
 DEFAULT_GRID_WORKFLOW_POLL_INTERVAL_SECONDS = DEFAULT_WORKFLOW_POLL_INTERVAL_SECONDS
 
+INITIAL_PORTFOLIO_OPTIMIZATION_LOG_SUBSTRING = "Optimizing initial portfolio for trading mode"
+
+
+def caplog_mentions_initial_portfolio_optimization(caplog) -> bool:
+    return any(
+        INITIAL_PORTFOLIO_OPTIMIZATION_LOG_SUBSTRING in record.getMessage()
+        for record in caplog.records
+    )
+
+
 _XDIST_FUNCTIONAL_TIMEOUT_SCALE = 2.25
 
 
@@ -80,6 +94,52 @@ def seed_empty_account_trading_state(user_id: str, account_id: str) -> None:
 
 _FUNCTIONAL_PROTOCOL_ACCOUNT_TS = datetime.datetime(2026, 4, 1, 12, 0, 0, tzinfo=datetime.UTC)
 SIMULATOR_FUNCTIONAL_STRATEGY_VERSION = "1.0.0"
+
+
+def _functional_strategies_sequence(
+    strategies: protocol_models_module.Strategy
+    | typing.Sequence[protocol_models_module.Strategy],
+) -> tuple[protocol_models_module.Strategy, ...]:
+    if isinstance(strategies, protocol_models_module.Strategy):
+        return (strategies,)
+    return tuple(strategies)
+
+
+def seed_functional_strategy_provider(
+    *,
+    base_folder: str | pathlib.Path,
+    user_id: str,
+    strategies: protocol_models_module.Strategy
+    | typing.Sequence[protocol_models_module.Strategy],
+) -> collection_providers_module.StrategyProvider:
+    strategy_provider = collection_providers_module.StrategyProvider(
+        base_folder=str(base_folder),
+    )
+    for strategy in _functional_strategies_sequence(strategies):
+        strategy_provider.create_item(user_id, strategy)
+    return strategy_provider
+
+
+@contextlib.contextmanager
+def use_seeded_functional_strategy_provider(
+    *,
+    base_folder: str | pathlib.Path,
+    user_id: str,
+    strategies: protocol_models_module.Strategy
+    | typing.Sequence[protocol_models_module.Strategy],
+) -> typing.Iterator[collection_providers_module.StrategyProvider]:
+    """Seed strategies via create_item; requires CommunityAuthentication.instance mock."""
+    strategy_provider = seed_functional_strategy_provider(
+        base_folder=base_folder,
+        user_id=user_id,
+        strategies=strategies,
+    )
+    with mock.patch.object(
+        collection_providers_module.StrategyProvider,
+        "instance",
+        return_value=strategy_provider,
+    ):
+        yield strategy_provider
 
 
 def exchange_internal_name() -> str:

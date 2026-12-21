@@ -7,7 +7,7 @@ ActiveOrderSwapStrategy
 Name | Type | Description | Notes
 ------------ | ------------- | ------------- | -------------
 **type** | [**ActiveOrderSwapStrategyType**](ActiveOrderSwapStrategyType.md) |  | 
-**trigger_price_configuration** | **object** |  | [optional] 
+**trigger_price_configuration** | **str** |  | [optional] 
 **timeout** | **float** |  | [optional] 
 
 ## Example

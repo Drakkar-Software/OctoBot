@@ -1427,6 +1427,56 @@ async def test_create_order():
             assert created_orders[0].origin_quantity == decimal.Decimal("0.97970000")
 
 
+async def test_two_buy_levels_respect_available_quote_before_fill():
+    symbol = "BTC/USD"
+    async with _get_tools(symbol) as tools:
+        producer, consumer, exchange_manager = tools
+        _, _, _, _, symbol_market = await trading_personal_data.get_pre_order_data(
+            exchange_manager, symbol=producer.symbol, timeout=1
+        )
+        producer.symbol_market = symbol_market
+        producer._refresh_symbol_data(symbol_market)
+        usd = trading_api.get_portfolio_currency(exchange_manager, "USD")
+        usd.available = decimal.Decimal("150")
+        usd.total = decimal.Decimal("1000")
+        free_quote = usd.available
+        price = decimal.Decimal("100")
+        quantity = decimal.Decimal("1")
+        dependencies = trading_signals.get_orders_dependencies([mock.Mock(order_id="level_1")])
+
+        def _pass_through_fees(*_args, **_kwargs):
+            return quantity
+
+        with mock.patch.object(
+            trading_personal_data,
+            "decimal_adapt_order_quantity_because_fees",
+            mock.Mock(side_effect=_pass_through_fees),
+        ):
+            first_order = (
+                await consumer.create_order(
+                    staggered_orders_trading.OrderData(
+                        trading_enums.TradeOrderSide.BUY, quantity, price, symbol, False
+                    ),
+                    price,
+                    symbol_market,
+                    dependencies=dependencies,
+                )
+            )[0]
+            second_orders = await consumer.create_order(
+                staggered_orders_trading.OrderData(
+                    trading_enums.TradeOrderSide.BUY, quantity, price, symbol, False
+                ),
+                price,
+                symbol_market,
+                dependencies=dependencies,
+            )
+
+        first_order_cost = first_order.origin_quantity * first_order.origin_price
+        assert first_order_cost <= free_quote
+        assert second_orders == []
+        assert usd.available == free_quote - first_order_cost
+
+
 async def test_create_state():
     symbol = "BTC/USD"
     async with _get_tools(symbol) as tools:

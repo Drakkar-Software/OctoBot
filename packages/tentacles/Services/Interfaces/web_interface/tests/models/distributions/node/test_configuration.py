@@ -70,3 +70,49 @@ class TestGetNodeLocalEndpoint:
 
         assert local_ip == "127.0.0.1"
         assert port == 8000
+
+
+class TestBuildNodeWebUiUrl:
+    def test_appends_app_path_and_strips_trailing_slash_on_base(self):
+        node_api_service = mock.Mock()
+        node_api_service.get_node_api_url.return_value = "http://127.0.0.1:8000/"
+
+        with mock.patch.object(
+            node_configuration_model.Service_bases.NodeApiService,
+            "instance",
+            mock.Mock(return_value=node_api_service),
+        ):
+            assert node_configuration_model.build_node_web_ui_url() == "http://127.0.0.1:8000/app"
+
+
+class TestGetNodeWebUiUrl:
+    def test_returns_none_when_node_api_disabled(self):
+        node_api_service = mock.Mock()
+        node_api_service.config = {}
+
+        with mock.patch.object(
+            node_configuration_model.Service_bases.NodeApiService,
+            "instance",
+            mock.Mock(return_value=node_api_service),
+        ), mock.patch.object(
+            node_configuration_model.Service_bases.NodeApiService,
+            "get_is_enabled",
+            mock.Mock(return_value=False),
+        ):
+            assert node_configuration_model.get_node_web_ui_url() is None
+
+    def test_returns_build_url_when_node_api_enabled(self):
+        node_api_service = mock.Mock()
+        node_api_service.config = {}
+        node_api_service.get_node_api_url.return_value = "http://node.example:9000"
+
+        with mock.patch.object(
+            node_configuration_model.Service_bases.NodeApiService,
+            "instance",
+            mock.Mock(return_value=node_api_service),
+        ), mock.patch.object(
+            node_configuration_model.Service_bases.NodeApiService,
+            "get_is_enabled",
+            mock.Mock(return_value=True),
+        ):
+            assert node_configuration_model.get_node_web_ui_url() == "http://node.example:9000/app"

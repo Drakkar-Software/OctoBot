@@ -29,7 +29,7 @@ def prevented_multiple_calls(f):
             if args_key in _calls_cache:
                 if time.time() - _calls_cache[args_key] < max_period:
                     # period not reached: skip call
-                    return
+                    return None
             # register call
             _calls_cache[args_key] = time.time()
         return await f(self, *args, **kwargs)
