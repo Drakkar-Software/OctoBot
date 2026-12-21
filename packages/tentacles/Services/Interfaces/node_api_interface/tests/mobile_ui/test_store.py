@@ -24,6 +24,7 @@ import mock
 import pytest
 from aiohttp.test_utils import TestServer
 
+import octobot_commons.aiohttp_util as aiohttp_util
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui as mobile_ui
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui.constants as constants
 import tentacles.Services.Interfaces.node_api_interface.mobile_ui.enums as enums
@@ -82,6 +83,28 @@ async def test_first_install(tmp_path):
         assert (tmp_path / "current.json").read_text(encoding="utf-8") == json.dumps(
             {_FIELD.VERSION: version}, separators=(",", ":")
         )
+
+    await _run_with_server(state, run)
+
+
+@pytest.mark.asyncio
+async def test_install_uses_certify_aiohttp_client_session(tmp_path):
+    version = "abcd1234abcd1234"
+    files, contents, _tree = _bundle_files(version)
+    state = test_server.MobileUiTestServerState()
+    state.manifest = test_server.build_manifest(version, files)
+    state.file_contents = contents
+
+    async def run(base_url: str):
+        store = mobile_ui.MobileUiStore(tmp_path, base_url)
+        with mock.patch.object(
+            aiohttp_util,
+            "certify_aiohttp_client_session",
+            wraps=aiohttp_util.certify_aiohttp_client_session,
+        ) as certify_mock:
+            await store.install()
+        assert certify_mock.call_count >= 1
+        assert store.get_status()[_FIELD.STATE] == enums.MobileUiState.READY
 
     await _run_with_server(state, run)
 
