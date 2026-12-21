@@ -12,7 +12,7 @@
 [![Twitter](https://img.shields.io/twitter/follow/DrakkarsOctobot.svg?label=twitter&style=social)](https://x.com/DrakkarsOctoBot)
 [![YouTube](https://img.shields.io/badge/YouTube-OctoBot-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@octobot1134)
 
-OctoBot is a **free, open-source crypto trading bot** for running Grid, DCA, and crypto basket strategies. Run OctoBot on your computer or server and use the new visual interface to manage exchange accounts, launch automations, and follow your portfolio. Start in Demo mode with simulated funds and switch to live trading when you’re ready.
+OctoBot is a **free, open-source crypto trading bot** for running Grid, DCA, and crypto basket strategies. Run OctoBot on your computer or server and use its **modern user interface**—built for **desktop and mobile**—to manage exchange accounts, launch automations, and follow your portfolio. Start in Demo mode with simulated funds and switch to live trading when you’re ready.
 
 ![OctoBot welcome screen with passkey setup and an option to open an existing wallet](../assets/readme/octobot-welcome-screen.png)
 
@@ -20,13 +20,13 @@ OctoBot is a **free, open-source crypto trading bot** for running Grid, DCA, and
 
 Download the [OctoBot executable](https://github.com/Drakkar-Software/OctoBot/releases) for your platform and follow the [getting-started guide](https://www.octobot.cloud/en/guides/octobot?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_hero). On the machine running the node, open the desktop app or go to `http://localhost:8000`.
 
-[Create a demo exchange account](https://www.octobot.cloud/en/guides/connect-an-exchange-account), then [launch an automation with simulated funds](https://www.octobot.cloud/en/guides/run-your-first-demo-automation). [Open your automation](https://www.octobot.cloud/en/guides/manage-your-automations) to see its orders and trades.
+[Create a demo exchange account](https://www.octobot.cloud/en/guides/connect-an-exchange-account?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_connect_exchange), then [launch an automation with simulated funds](https://www.octobot.cloud/en/guides/run-your-first-demo-automation?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_first_demo). [Open your automation](https://www.octobot.cloud/en/guides/manage-your-automations?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_manage_automations) to see its orders and trades.
 
 To use OctoBot from a phone or another computer, follow the [Node Connect Guide](https://www.octobot.cloud/en/guides/octobot-installation/node-connect-guide?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_node_connect). Your node keeps running the automations while it’s online. You can close the browser or desktop app and return to it later.
 
-## Open source crypto trading bot with a visual user interface
+## Open source crypto trading bot with a modern user interface
 
-Your OctoBot node runs your strategies and connects to your exchanges. The [new OctoBot interface](https://www.octobot.cloud/en/guides/octobot?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=octobot) gives you one place to see your accounts, portfolio, and automations. You choose where the node runs and keep control of your keys. Use Demo to try strategies with paper trading and Live to manage real exchange accounts. If you’re [moving from OctoBot cloud](https://www.octobot.cloud/en/guides/moving-from-octobot-cloud?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=moving_from_octobot_cloud), the migration guide walks you through switching to a self-hosted node.
+Your OctoBot node runs your strategies and connects to your exchanges. The [modern OctoBot interface](https://www.octobot.cloud/en/guides/octobot?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_new_interface) works on **desktop and in the mobile app**, so you have one place to see your accounts, portfolio, and automations. You choose where the node runs and keep control of your keys. Use Demo to try strategies with paper trading and Live to manage real exchange accounts.
 
 ## Automate your trading strategies
 
@@ -34,29 +34,29 @@ Your OctoBot node runs your strategies and connects to your exchanges. The [new 
 
 ### Grid trading bot
 
-A Grid places buy and sell orders at intervals within a price range you choose. As the price moves through the grid, orders can fill at different levels. When you [configure a Grid automation](https://www.octobot.cloud/en/guides/grid-automation?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=grid-trading-bot), you set the price range and the number of grid levels.
+A Grid places buy and sell orders at intervals within a price range you choose. As the price moves through the grid, orders can fill at different levels. When you [configure a Grid automation](https://www.octobot.cloud/en/guides/grid-automation?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_grid_automation), you set the price range and the number of grid levels.
 
 ![A running Grid in Demo mode, with portfolio allocation and order and trade counts](../assets/readme/octobot-running-grid-overview.png)
 
 ### DCA trading bot
 
-Dollar-cost averaging (DCA) spreads purchases across time by buying at regular intervals. When you [configure a DCA automation](https://www.octobot.cloud/en/guides/dca-automation?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=dca-trading-bot), choose how much to buy and how often. You can also set a percentage profit target for the automation to sell.
+Dollar-cost averaging (DCA) spreads purchases across time by buying at regular intervals. When you [configure a DCA automation](https://www.octobot.cloud/en/guides/dca-automation?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_dca_automation), choose how much to buy and how often. You can also set a percentage profit target for the automation to sell.
 
 ### Crypto basket trading bot
 
-A crypto basket holds several cryptocurrencies at target weights, similar to the allocation in a stock index fund. When you [configure a crypto basket](https://www.octobot.cloud/en/guides/basket-automation?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=crypto-basket-trading-bot), you pick the assets and weights. OctoBot can buy or sell when the portfolio drifts far enough from that allocation to rebalance it.
+A crypto basket holds several cryptocurrencies at target weights, similar to the allocation in a stock index fund. When you [configure a crypto basket](https://www.octobot.cloud/en/guides/basket-automation?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_basket_automation), you pick the assets and weights. OctoBot can buy or sell when the portfolio drifts far enough from that allocation to rebalance it.
 
 ### AI trading bot
 
-**AI trading support is coming soon to the new OctoBot.** The [classic AI trading mode in Manual OctoBot](https://www.octobot.cloud/en/guides/octobot-trading-modes/chatgpt-trading?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=ai-trading-bot) can use market data as input to models such as ChatGPT. You can also use models hosted through Ollama.
+**AI trading support is coming soon to the new OctoBot.** The [classic AI trading mode in Manual OctoBot](https://www.octobot.cloud/en/guides/octobot-trading-modes/chatgpt-trading?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_ai_manual) can use market data as input to models such as ChatGPT. You can also use models hosted through Ollama.
 
 ### TradingView trading bot
 
-**TradingView support is coming soon to the new OctoBot.** Today you can [set up TradingView webhook alerts in Manual OctoBot](https://www.octobot.cloud/en/guides/octobot-interfaces/tradingview/using-a-webhook?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=tradingview-trading-bot) to act on signals from an indicator or a Pine Script strategy.
+**TradingView support is coming soon to the new OctoBot.** Today you can [set up TradingView webhook alerts in Manual OctoBot](https://www.octobot.cloud/en/guides/octobot-interfaces/tradingview/using-a-webhook?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_tradingview_manual) to act on signals from an indicator or a Pine Script strategy.
 
 ### Market Making trading bot
 
-Market making places buy and sell orders on both sides of a market to help provide liquidity. Token teams can explore the [OctoBot market-making project](https://github.com/Drakkar-Software/OctoBot-market-making) or the [self-service market-making platform](https://market-making.octobot.cloud).
+Market making places buy and sell orders on both sides of a market to help provide liquidity. Token teams can explore the [OctoBot market-making project](https://github.com/Drakkar-Software/OctoBot-market-making) or the [self-service market-making platform](https://market-making.octobot.cloud?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_market_making).
 
 ![OctoBot market-making dashboard showing buy and sell orders](https://raw.githubusercontent.com/Drakkar-Software/OctoBot-Market-Making/master/docs/octobot-market-making-dashboard-with-buy-and-sell-orders.png)
 
@@ -66,7 +66,7 @@ For a commercial license or custom strategy development, contact [contact@drakka
 
 ### Your trading bot for Binance, Coinbase, Hyperliquid and 15+ other exchanges
 
-OctoBot integrates with exchanges through [CCXT](https://github.com/ccxt/ccxt) and dedicated connectors. Featured exchanges include **Binance**, **Coinbase**, **Hyperliquid**, **Kraken**, **OKX**, and [**CoinRabbit**](https://github.com/Drakkar-Software/OctoBot/blob/master/CHANGELOG.md). Other integrations include Bybit, MEXC, KuCoin, and HollaEx. The [full exchange directory](https://www.octobot.cloud/en/guides/exchanges?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=exchanges_full_list) lists supported markets and setup instructions.
+OctoBot integrates with exchanges through [CCXT](https://github.com/ccxt/ccxt) and dedicated connectors. Featured exchanges include **Binance**, **Coinbase**, **Hyperliquid**, **Kraken** and **OKX**. Other integrations include Bybit, MEXC, KuCoin, CoinRabbit and HollaEx. The [full exchange directory](https://www.octobot.cloud/en/guides/exchanges?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_exchanges) lists supported markets and setup instructions.
 
 ![OctoBot supported exchange logos](../assets/list-of-octobot-supported-exchanges-including-binance-coinbase-hyperliquid-mexc-and-more.png)
 
@@ -109,25 +109,40 @@ You can also [install OctoBot on a Raspberry Pi](https://www.octobot.cloud/en/gu
 - RAM: 250 MB
 - Disk: 1 GB
 
+## OctoBot on mobile
+
+The whole OctoBot interface is available both on desktop on mobile mobile via the OctoBot app. Install the app, connect it to your self-hosted node via [Node Connect](https://www.octobot.cloud/en/guides/octobot-installation/node-connect-guide?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_node_connect), and manage automations, accounts and your portfolio from from phone.
+
+<p align="middle">
+  <img src="../assets/readme/octobot-mobile-welcome.png" height="414" alt="OctoBot modern mobile welcome screen">
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="../assets/readme/octobot-mobile-running-basket-overview.png" height="414" alt="OctoBot modern mobile basket automation overview with portfolio allocation">
+</p>
+
+<p align="middle">
+    <a href='https://apps.apple.com/us/app/octobot-crypto-investment/id6502774175?utm_source=octobot-github&utm_media=readme&utm_content=mobile-app-img'><img alt='Get the OctoBot app on the Apple Play Store' src='../assets/apple_store.png' height="50px"/></a>
+    <a href='https://play.google.com/store/apps/details?id=com.drakkarsoftware.octobotapp&utm_source=octobot-github&utm_media=readme&utm_content=mobile-app-img'><img alt='Get the OctoBot app on Google Play' src='https://play.google.com/intl/en_us/badges/images/generic/en_badge_web_generic.png' height="50px"/></a>
+</p>
+
 ## Manual OctoBot
 
-Start [Manual OctoBot](https://www.octobot.cloud/en/guides/manual-octobot?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=manual_octobots) from your node for classic strategy configuration, backtesting, Telegram workflows, or TradingView webhook alerts. The classic web interface normally starts on port `5001` or higher for additional instances.
+Start [Manual OctoBot](https://www.octobot.cloud/en/guides/manual-octobot?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_manual_octobot) from your node for classic strategy configuration, backtesting, Telegram workflows, or TradingView webhook alerts. The classic web interface normally starts on port `5001` or higher for additional instances.
 
 [![Watch the original OctoBot video for a tour of the classic interface](../assets/meet_octobot_preview.png)](https://www.youtube.com/watch?v=TJUU62e1jR8)
 
 ### Live and backtesting trading strategies automation
 
-Paper trading runs a strategy against the live market with simulated funds. When you [backtest a strategy in Manual OctoBot](https://www.octobot.cloud/en/guides/octobot-usage/backtesting?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=backtesting), you use historical market data and a simulated portfolio to see how it would have behaved over a past period.
+Paper trading runs a strategy against the live market with simulated funds. When you [backtest a strategy in Manual OctoBot](https://www.octobot.cloud/en/guides/octobot-usage/backtesting?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_manual_backtesting), you use historical market data and a simulated portfolio to see how it would have behaved over a past period.
 
 ![Example grid trading backtesting report in Manual OctoBot](../assets/backtesting_report.jpg)
 
 ## How to contribute to OctoBot
 
-Pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution process. The [For developers guides](https://www.octobot.cloud/en/guides/developers?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=developers) cover the development environment, tentacles, and OctoBot Script.
+Pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the contribution process. The [For developers guides](https://www.octobot.cloud/en/guides/developers?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_developers) cover the development environment, tentacles, and OctoBot Script.
 
 ### Contribute to OctoBot from a local IDE
 
-The [developer environment guide](https://www.octobot.cloud/en/guides/octobot-developers-environment/setup-your-environment?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=setup_your_environment) walks you through local setup with VS Code or PyCharm.
+The [developer environment guide](https://www.octobot.cloud/en/guides/octobot-developers-environment/setup-your-environment?utm_source=github&utm_medium=dk&utm_campaign=regular_open_source_content&utm_content=readme_dev_setup) walks you through local setup with VS Code or PyCharm.
 
 ### Contribute to OctoBot from Ona (formerly Gitpod)
 
