@@ -100,10 +100,15 @@ async def _check_local_certificates_availability(
         return True
 
 
-def _get_certify_aiohttp_client_session() -> aiohttp.ClientSession:
+def _get_certify_aiohttp_client_session(
+    timeout: aiohttp.ClientTimeout | None = None,
+) -> aiohttp.ClientSession:
     # from https://docs.aiohttp.org/en/stable/client_advanced.html#example-use-certifi
     ssl_context = ssl.create_default_context(cafile=certifi.where())
-    return aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=ssl_context))
+    return aiohttp.ClientSession(
+        timeout=timeout,
+        connector=aiohttp.TCPConnector(ssl=ssl_context),
+    )
 
 
 async def get_ssl_fallback_aiohttp_client_session(
@@ -147,7 +152,9 @@ async def ssl_fallback_aiohttp_client_session(test_url: str):
 
 
 @contextlib.asynccontextmanager
-async def certify_aiohttp_client_session():
+async def certify_aiohttp_client_session(
+    timeout: aiohttp.ClientTimeout | None = None,
+):
     """
     yields an aiohttp.ClientSession always using certifi ssl certificates
     """
@@ -156,7 +163,7 @@ async def certify_aiohttp_client_session():
         octobot_commons.logging.get_logger(__name__).debug(
             "Using certifi configured aiohttp connector."
         )
-        session = _get_certify_aiohttp_client_session()
+        session = _get_certify_aiohttp_client_session(timeout=timeout)
         yield session
     finally:
         if session is not None:

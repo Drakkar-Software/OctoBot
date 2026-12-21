@@ -15,6 +15,7 @@
 #  License along with OctoBot. If not, see <https://www.gnu.org/licenses/>.
 
 import asyncio
+import contextlib
 import errno
 import hashlib
 import json
@@ -28,6 +29,7 @@ from urllib import parse as urllib_parse
 
 import aiohttp
 import aiohttp.client_exceptions as aiohttp_client_exceptions
+import octobot_commons.aiohttp_util as aiohttp_util
 import octobot_commons.logging as commons_logging
 import yarl
 
@@ -56,6 +58,12 @@ class MobileUiStatus(typing.TypedDict):
 _VERSION_RE = re.compile(constants.VERSION_PATTERN)
 _logger = commons_logging.get_logger("MobileUiStore")
 _DOWNLOAD_CAUSE_MAX_LEN = 200
+
+
+@contextlib.asynccontextmanager
+async def _certified_http_session(timeout: aiohttp.ClientTimeout):
+    async with aiohttp_util.certify_aiohttp_client_session(timeout=timeout) as session:
+        yield session
 
 
 def build_file_download_url(
@@ -348,7 +356,7 @@ class MobileUiStore:
         )
         manifest_url = f"{self.update_base_url}/{constants.MANIFEST_FILE_NAME}"
         try:
-            async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with _certified_http_session(timeout) as session:
                 async with session.get(manifest_url) as response:
                     response.raise_for_status()
                     raw = await response.json()
@@ -492,7 +500,7 @@ class MobileUiStore:
             total=constants.FILE_DOWNLOAD_TIMEOUT_SECONDS,
             connect=constants.CONNECT_TIMEOUT_SECONDS,
         )
-        async with aiohttp.ClientSession(timeout=file_timeout) as session:
+        async with _certified_http_session(file_timeout) as session:
             for file_entry in parsed[field.FILES]:
                 await self._fetch_file(
                     session,

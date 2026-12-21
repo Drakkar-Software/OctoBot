@@ -87,10 +87,12 @@ async def test_fetch_test_url_with_and_without_certify():
 
 async def test_certify_aiohttp_client_session():
     origin_where = certifi.where
+    timeout = aiohttp.ClientTimeout(total=123)
 
     with mock.patch.object(certifi, "where", mock.Mock(side_effect=origin_where)) as where_mock:
-        async with aiohttp_util.certify_aiohttp_client_session() as session:
+        async with aiohttp_util.certify_aiohttp_client_session(timeout=timeout) as session:
             assert isinstance(session, aiohttp.ClientSession)
+            assert session.timeout.total == 123
             where_mock.assert_called_once()
 
 
