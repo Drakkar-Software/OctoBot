@@ -12,7 +12,8 @@
 [![Twitter](https://img.shields.io/twitter/follow/DrakkarsOctobot.svg?label=twitter&style=social)](https://x.com/DrakkarsOctoBot)
 [![YouTube](https://img.shields.io/badge/YouTube-OctoBot-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/@octobot1134)
 
-OctoBot is a **free, open-source crypto trading bot** for running Grid, DCA, and crypto basket strategies. Run OctoBot on your computer or server and use its **modern user interface**—built for **desktop and mobile**—to manage exchange accounts, launch automations, and follow your portfolio. Start in Demo mode with simulated funds and switch to live trading when you’re ready.
+OctoBot is a **free, open-source crypto trading bot** for running Grid, DCA, and crypto basket strategies. Run OctoBot on your computer or server and use its **modern user interface**, built for **desktop and mobile**, to manage exchange accounts, launch automations, and follow your portfolio.  
+Start in Demo mode with simulated funds and switch to live trading when you’re ready.
 
 ![OctoBot welcome screen with passkey setup and an option to open an existing wallet](../assets/readme/octobot-welcome-screen.png)
 
