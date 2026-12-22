@@ -619,7 +619,8 @@ class polymarket(Exchange, ImplicitAPI):
         if isinstance(clobTokenIds, list):
             return clobTokenIds
         try:
-            return json.loads(clobTokenIds)
+            parsed = json.loads(clobTokenIds)
+            return parsed if isinstance(parsed, list) else []  # "null" and other non-lists
         except Exception as e:
             return []
 
@@ -1204,6 +1205,16 @@ class polymarket(Exchange, ImplicitAPI):
                 continue
         return tickers
 
+    def complement_price(self, price: Num) -> Num:
+        """
+        price of the other outcome token of a binary market(1 - price), without float noise
+        :param float [price]: price of one outcome token
+        :returns float: price of the other one, None when price is None
+        """
+        if price is None:
+            return None
+        return self.parse_number(Precise.string_sub('1', self.number_to_string(price)))
+
     def parse_ticker(self, ticker: dict, market: Market = None) -> Ticker:
         """
         parses a ticker data structure from Polymarket API response
@@ -1343,19 +1354,40 @@ class polymarket(Exchange, ImplicitAPI):
         if midpoint is not None:
             last = midpoint
         # Fallback to ticker data if pricing API data not available
+        # lastTradePrice, bestBid and bestAsk from Gamma are market level: they belong to the first outcome token,
+        # so a NO token priced from them shows the YES price. For the second token of a binary market use their
+        # complement, for other tokens drop them.
         bestBid = self.safe_number(ticker, 'bestBid')
         bestAsk = self.safe_number(ticker, 'bestAsk')
-        lastTradePrice = self.safe_number(ticker, 'lastTradePrice')
+        lastTradePrice = self.safe_number(ticker, 'lastTradePrice')  # kept as is in info
+        tokenLastTradePrice = lastTradePrice
+        tokenIndex = 0
+        if market is not None:
+            tokenIds = self.parse_clob_token_ids(self.safe_value(self.safe_dict(market, 'info', {}), 'clobTokenIds'))
+            marketId = self.safe_string(market, 'id')
+            if marketId in tokenIds:
+                tokenIndex = tokenIds.index(marketId)
+            if tokenIndex > 0:
+                isBinary = len(tokenIds) == 2
+                bestBid = self.complement_price(bestAsk) if isBinary else None
+                bestAsk = self.complement_price(self.safe_number(ticker, 'bestBid')) if isBinary else None
+                tokenLastTradePrice = self.complement_price(tokenLastTradePrice) if isBinary else None
+                # the daily change belongs to the first token too: the other token of a binary market moves the opposite way
+                oneDayPriceChange = (-oneDayPriceChange if oneDayPriceChange is not None else None) if isBinary else None
         if bid is None and bestBid is not None:
             bid = bestBid
         if ask is None and bestAsk is not None:
             ask = bestAsk
-        if last is None and lastTradePrice is not None:
-            last = lastTradePrice
-        if last is None and bid is not None and ask is not None:
-            last = (bid + ask) / 2
-        # Fallback to market outcomesInfo from loadMarkets()(Gamma API)
-        # Match by market.id(clobTokenId) to find the correct outcome price
+        # the token's own quotes first(as the Polymarket UI does: their midpoint unless the spread is wider than 0.10;
+        # the /prices BUY side is the best bid, SELL the best ask)
+        if last is None and buyPrice is not None and sellPrice is not None and buyPrice > 0 and sellPrice < 1 and buyPrice <= sellPrice:
+            buyString = self.number_to_string(buyPrice)
+            sellString = self.number_to_string(sellPrice)
+            if Precise.string_le(Precise.string_sub(sellString, buyString), '0.1'):
+                last = self.parse_number(Precise.string_div(Precise.string_add(buyString, sellString), '2'))
+        # then the token's own Gamma outcome price(the UI price: midpoint, or last trade when the spread is wide)
+        if last is None and tokenIndex < len(outcomePrices):
+            last = outcomePrices[tokenIndex]
         if last is None and market is not None:
             marketInfoForPrices = self.safe_dict(market, 'info', {})
             outcomesInfoList = self.safe_list(marketInfoForPrices, 'outcomesInfo', [])
@@ -1366,6 +1398,10 @@ class polymarket(Exchange, ImplicitAPI):
                 if outcomeId == marketId:
                     last = self.safe_number(outcomeInfo, 'price')
                     break
+        if last is None and tokenLastTradePrice is not None:
+            last = tokenLastTradePrice
+        if last is None and bid is not None and ask is not None:
+            last = (bid + ask) / 2
         # Timestamp
         updatedAtString = self.safe_string(ticker, 'updatedAt')
         timestamp = self.parse8601(updatedAtString) if updatedAtString else None
@@ -1443,8 +1479,14 @@ class polymarket(Exchange, ImplicitAPI):
         }
         # Note: Data API /trades endpoint supports limit(default: 100, max: 10000) and offset for pagination
         # The 'since' parameter is not directly supported by the REST API
+        tokenId = self.safe_string(market, 'id')
+        tokenIds = self.parse_clob_token_ids(self.safe_value(marketInfo, 'clobTokenIds'))
+        filterByToken = tokenId in tokenIds
         if limit is not None:
-            request['limit'] = min(limit, 10000)  # Cap at max 10000
+            # the condition's trades cover every outcome token and only self token's are kept below
+            request['limit'] = min(limit * 4 if filterByToken else limit, 10000)  # Cap at max 10000
+        elif filterByToken:
+            request['limit'] = 400  # 4x the API default of 100
         offset = self.safe_integer(params, 'offset')
         if offset is not None:
             request['offset'] = offset
@@ -1461,6 +1503,11 @@ class polymarket(Exchange, ImplicitAPI):
             dataList = self.safe_list(response, 'data', [])
             if dataList is not None:
                 tradesData = dataList
+        # the Data API returns the trades of every outcome of the condition(it has no token filter): keep self
+        # token's only. With lopsided markets fewer than `limit` trades may come back; params.offset counts the
+        # trades of every outcome.
+        if filterByToken:
+            tradesData = [trade for trade in tradesData if self.safe_string_2(trade, 'asset', 'asset_id') == tokenId]
         return self.parse_trades(tradesData, market, since, limit)
 
     def parse_trade(self, trade: dict, market: Market = None) -> Trade:
