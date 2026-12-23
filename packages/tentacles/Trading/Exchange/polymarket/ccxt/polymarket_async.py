@@ -5,7 +5,6 @@
 
 from ccxt.async_support.base.exchange import Exchange
 from .polymarket_abstract import ImplicitAPI
-import asyncio
 import hashlib
 import math
 import json
@@ -137,7 +136,8 @@ class polymarket(Exchange, ImplicitAPI):
                 'api': {
                     'gamma': 'https://gamma-api.polymarket.com',
                     'clob': 'https://clob.polymarket.com',  # Can be overridden with options.clobHost
-                    'data': 'https://data-api.polymarket.com',
+                    # Data API v1 is retired(HTTP 410), see data_v2_request
+                    'data': 'https://data-api.polymarket.com/v2',
                     'bridge': 'https://bridge.polymarket.com',
                     'ws': 'wss://ws-subscriptions-clob.polymarket.com/ws/',  # CLOB WebSocket for subscriptions
                     'rtds': 'wss://ws-live-data.polymarket.com',  # Real Time Data Socket for crypto prices and comments
@@ -164,7 +164,8 @@ class polymarket(Exchange, ImplicitAPI):
                     'public': {
                         'get': {
                             # Market endpoints
-                            'markets': 1.6,                     # GET /markets - used by fetchMarkets(125 req/10s = 750 req/min)
+                            'markets': 1.6,                     # GET /markets - used by ensureMarketsForPositions(125 req/10s = 750 req/min)
+                            'markets/keyset': 1.6,              # GET /markets/keyset - used by fetchMarkets(cursor pagination)
                             'markets/{id}': 0.267,              # GET /markets/{id} - used by gammaPublicGetMarketsId(general limit)
                             'markets/{id}/tags': 2.0,            # GET /markets/{id}/tags - used by gammaPublicGetMarketsIdTags(100 req/10s = 600 req/min)
                             'markets/slug/{slug}': 0.267,        # GET /markets/slug/{slug} - used by gammaPublicGetMarketsSlugSlug(general limit)
@@ -203,7 +204,8 @@ class polymarket(Exchange, ImplicitAPI):
                             'value': 1.0,                         # GET /value - used by dataPublicGetTotalValue(200 req/10s = 1200 req/min)
                             'closed-positions': 1.0,             # GET /closed-positions - used by dataPublicGetClosedPositions(200 req/10s = 1200 req/min)
                             # Misc endpoints(from Data-API)
-                            'traded': 1.0,                        # GET /traded - used by dataPublicGetTraded(200 req/10s = 1200 req/min)
+                            'traded': 1.0,                        # GET /traded - v1 only, dataPublicGetTraded now calls /user-stats
+                            'user-stats': 1.0,                    # GET /user-stats - used by dataPublicGetTraded(200 req/10s = 1200 req/min)
                             'oi': 1.0,                            # GET /oi - used by dataPublicGetOpenInterest(200 req/10s = 1200 req/min)
                             'live-volume': 1.0,                   # GET /live-volume - used by dataPublicGetLiveVolume(200 req/10s = 1200 req/min)
                         },
@@ -359,7 +361,18 @@ class polymarket(Exchange, ImplicitAPI):
                     'active': True,  # only fetch active markets by default
                     'closed': False,
                     'archived': False,
+                    'pageSize': 100,  # Gamma returns at most 100 markets per page
+                    'maxMarkets': 2000,  # most active markets(24h volume) to load, 0 or None = all(slow: hundreds of requests)
+                    'maxPages': 1000,  # hard stop for the keyset loop
                 },
+                'dataApi': {
+                    'positionsPageSize': 100,  # rows per /v2/positions page(v2 accepts up to 1000)
+                    'pageSize': 500,  # rows per page for the other paged endpoints
+                    'maxRows': 5000,  # stop following cursors once self many rows passed the client-side filters
+                    'maxPages': 100,  # hard stop on requests per call
+                    'hideRedeemablePositions': False,  # drop resolved(redeemable) rows from positions unless redeemable=true
+                },
+                'unresolvedMarketsRetryDelay': 3600000,  # ms before a condition id Gamma did not return is looked up again
                 'funder': None,  # Address that holds funds(walletAddress, required for proxy wallets like email/Magic wallets)
                 'proxyWallet': None,  # Proxy wallet address for Data-API endpoints(defaults to funder/walletAddress if not set)
                 'builderWallet': None,  # Builder wallet address(defaults to funder/walletAddress if not set)
@@ -538,42 +551,76 @@ class polymarket(Exchange, ImplicitAPI):
         :param boolean [params.closed]: fetch closed markets
         :returns dict[]: an array of objects representing market data
         """
-        limit = 500
+        # Gamma caps every /markets page at 100 rows(a larger limit is ignored) and rejects deep offsets,
+        # so page the keyset endpoint, most active markets first, up to options.fetchMarkets.maxMarkets
         options = self.safe_dict(self.options, 'fetchMarkets', {})
+        pageSize = self.safe_integer(options, 'pageSize', 100)
+        maxMarkets = self.safe_integer(options, 'maxMarkets')
+        if maxMarkets is not None and maxMarkets <= 0:
+            maxMarkets = None
         request: dict = self.extend({
-            'order': 'id',
+            'order': 'volume24hr',
             'ascending': False,
-            'limit': limit,
-            'offset': 0,
+            'limit': pageSize,
         }, params)
         active = self.safe_bool(options, 'active', True)
         if self.safe_value(params, 'closed') is None:
             request['closed'] = not active
-        # Fetch first page to seed the results
-        firstResponse = await self.gamma_public_get_markets(self.extend({}, request, {'offset': 0}))
-        firstPage = self.safe_list(firstResponse, 'data', firstResponse) or []
-        markets: List[Any] = firstPage
-        if len(firstPage) >= limit:
-            # API returns a plain list with no total count — fetch remaining pages in parallel batches.
-            # BATCH_SIZE=10 pages per round, MAX_ROUNDS=100 covers up to 500,000 markets.
-            BATCH_SIZE = 10
-            MAX_ROUNDS = 100
-            currentOffset = limit
-            done = False
-            for round in range(0, MAX_ROUNDS):
-                batchPromises = []
-                for i in range(0, BATCH_SIZE):
-                    batchPromises.append(self.gamma_public_get_markets(self.extend({}, request, {'offset': currentOffset + i * limit})))
-                batchResponses = await asyncio.gather(*batchPromises)
-                for i in range(0, len(batchResponses)):
-                    page = self.safe_list(batchResponses[i], 'data', batchResponses[i]) or []
-                    markets = self.array_concat(markets, page)
-                    if len(page) < limit:
-                        done = True
-                        break
-                currentOffset += BATCH_SIZE * limit
-                if done:
-                    break
+        maxPages = self.safe_integer(options, 'maxPages', 1000)
+        markets: List[Any] = []
+        seenIds: dict = {}
+        previousCursor = None
+        pages = 0
+        while (maxMarkets is None or len(markets) < maxMarkets) and pages < maxPages:
+            response = await self.gamma_public_get_markets_keyset(request)
+            pages += 1
+            page = self.safe_list(response, 'markets', []) or []
+            newMarkets = 0
+            for i in range(0, len(page)):
+                # the volume ranking can move between pages: skip markets already seen
+                marketId = self.safe_string(page[i], 'id')
+                if not (marketId in seenIds):
+                    seenIds[marketId] = True
+                    markets.append(page[i])
+                    newMarkets += 1
+            cursor = self.safe_string(response, 'next_cursor')
+            if cursor is None or cursor == previousCursor or newMarkets == 0:
+                break
+            previousCursor = cursor
+            request = self.extend(request, {'after_cursor': cursor})
+        if maxMarkets is not None:
+            markets = markets[:maxMarkets]
+        result = self.parse_gamma_markets(markets)
+        # keep the markets resolved on demand by ensure_markets_for_positions, re-fetched so their state is current
+        extraMarkets = getattr(self, 'extra_markets', None) or {}
+        loadedSymbols = set([market['symbol'] for market in result])
+        extraConditionIds = []
+        for symbol, market in extraMarkets.items():
+            conditionId = self.safe_string_2(self.safe_dict(market, 'info', {}), 'conditionId', 'condition_id')
+            if not (symbol in loadedSymbols) and conditionId is not None and not (conditionId in extraConditionIds):
+                extraConditionIds.append(conditionId)
+        if len(extraConditionIds) > 0:
+            rawExtra = await self.fetch_gamma_markets_by_condition_ids(extraConditionIds, '')
+            returnedConditionIds = [self.safe_string(rawMarket, 'conditionId') for rawMarket in rawExtra]
+            closedConditionIds = [conditionId for conditionId in extraConditionIds if not (conditionId in returnedConditionIds)]
+            if len(closedConditionIds) > 0:
+                rawExtra = self.array_concat(rawExtra, await self.fetch_gamma_markets_by_condition_ids(closedConditionIds, '&closed=true'))
+            freshExtra = {}
+            parsedExtra = self.parse_gamma_markets(rawExtra)
+            for i in range(0, len(parsedExtra)):
+                if not (parsedExtra[i]['symbol'] in loadedSymbols):
+                    freshExtra[parsedExtra[i]['symbol']] = parsedExtra[i]
+                    result.append(parsedExtra[i])
+            # markets Gamma no longer returns are dropped
+            self.extra_markets = freshExtra
+        return result
+
+    def parse_gamma_markets(self, markets: List[Any]) -> List[Market]:
+        """
+        splits raw Gamma markets into one ccxt market per outcome token
+        :param dict[] markets: markets from the Gamma API
+        :returns dict[]: an array of objects representing market data
+        """
         filtered = []
         for i in range(0, len(markets)):
             market = markets[i]
@@ -2715,6 +2762,7 @@ class polymarket(Exchange, ImplicitAPI):
         await self.load_markets()
         userAddress = self.safe_string(params, 'userAddress')
         response = await self.get_user_positions(userAddress, params)
+        await self.ensure_markets_for_positions(response)
         # Response format: array of position objects
         # {
         #   "proxyWallet": "0x...",
@@ -2731,6 +2779,77 @@ class polymarket(Exchange, ImplicitAPI):
         positions = response if isinstance(response, list) else []
         return self.parse_positions(positions, symbols)
 
+    async def ensure_markets_for_positions(self, positions: Any):
+        """
+        loads the markets of positions whose token is not in self.markets(fetchMarkets only loads the most active ones)
+        :param dict[] positions: raw positions from the Data API
+        """
+        if not isinstance(positions, list):
+            return
+        knownIds = self.markets_by_id or {}
+        # condition ids Gamma did not return(archived, delisted or not indexed yet) are retried after a delay
+        now = self.milliseconds()
+        retryDelay = self.safe_integer(self.options, 'unresolvedMarketsRetryDelay', 3600000)
+        unresolved = getattr(self, 'unresolved_condition_ids', None) or {}
+        missingConditionIds = []
+        for i in range(0, len(positions)):
+            tokenId = self.safe_string(positions[i], 'asset')
+            conditionId = self.safe_string(positions[i], 'conditionId')
+            if tokenId is None or conditionId is None or (tokenId in knownIds) or (conditionId in missingConditionIds):
+                continue
+            if self.safe_bool(positions[i], 'redeemable', False):
+                continue
+            missedAt = self.safe_integer(unresolved, conditionId)
+            if missedAt is not None and now - missedAt < retryDelay:
+                continue
+            missingConditionIds.append(conditionId)
+        if len(missingConditionIds) == 0:
+            return
+        rawMarkets = await self.fetch_gamma_markets_by_condition_ids(missingConditionIds, '')
+        returnedConditionIds = [self.safe_string(rawMarket, 'conditionId') for rawMarket in rawMarkets]
+        stillMissing = [conditionId for conditionId in missingConditionIds if not (conditionId in returnedConditionIds)]
+        if len(stillMissing) > 0:
+            # Gamma leaves closed markets out unless closed=true is passed
+            closedMarkets = await self.fetch_gamma_markets_by_condition_ids(stillMissing, '&closed=true')
+            rawMarkets = self.array_concat(rawMarkets, closedMarkets)
+            returnedConditionIds = self.array_concat(returnedConditionIds, [self.safe_string(rawMarket, 'conditionId') for rawMarket in closedMarkets])
+        # read the shared state again: other calls may have updated it during the requests above
+        unresolved = getattr(self, 'unresolved_condition_ids', None) or {}
+        for conditionId in missingConditionIds:
+            if conditionId in returnedConditionIds:
+                unresolved = self.omit(unresolved, conditionId)
+            else:
+                unresolved[conditionId] = now
+        self.unresolved_condition_ids = unresolved
+        if len(rawMarkets) == 0:
+            return
+        newMarkets = self.parse_gamma_markets(rawMarkets)
+        extraMarkets = getattr(self, 'extra_markets', None) or {}
+        for i in range(0, len(newMarkets)):
+            extraMarkets[newMarkets[i]['symbol']] = newMarkets[i]
+        self.extra_markets = extraMarkets
+        merged = {}
+        for market in list((self.markets or {}).values()) + newMarkets:
+            merged[market['symbol']] = market
+        self.set_markets(list(merged.values()))
+
+    async def fetch_gamma_markets_by_condition_ids(self, conditionIds: List[str], extraQuery: str = '') -> List[Any]:
+        """
+        fetches raw Gamma markets by condition id, 20 per request
+        :param str[] conditionIds: condition ids
+        :param str [extraQuery]: query string to append, like '&closed=true'
+        :returns dict[]: raw Gamma markets
+        """
+        rawMarkets = []
+        chunkSize = 20
+        for i in range(0, len(conditionIds), chunkSize):
+            # Gamma expects repeated condition_ids=... query parameters, which urlencode() would not produce
+            chunk = conditionIds[i:i + chunkSize]
+            path = 'markets?' + '&'.join(['condition_ids=' + conditionId for conditionId in chunk]) + '&limit=100' + extraQuery
+            response = await self.request(path, ['gamma', 'public'], 'GET', {'api_type': 'gamma'}, None, None, {'cost': 1.6})
+            rawMarkets = self.array_concat(rawMarkets, self.safe_list(response, 'data', response) or [])
+        return rawMarkets
+
     async def fetch_user_positions(self, userId: str, symbols: Strings = None, params={}) -> List[Position]:
         """
         fetches the current user positions
@@ -2742,6 +2861,7 @@ class polymarket(Exchange, ImplicitAPI):
         """
         await self.load_markets()
         response = await self.get_user_positions(userId, params)
+        await self.ensure_markets_for_positions(response)
         # Response format: array of position objects
         # {
         #   "proxyWallet": "0x...",
@@ -3596,6 +3716,19 @@ class polymarket(Exchange, ImplicitAPI):
         # The api parameter should be an array [api_type, access_level] for exchanges with multiple API types
         return await self.request('markets', ['gamma', 'public'], 'GET', self.extend({'api_type': 'gamma'}, params))
 
+    async def gamma_public_get_markets_keyset(self, params={}):
+        """
+        fetches one page of markets from Gamma API with cursor(keyset) pagination
+
+        https://docs.polymarket.com/developers/gamma-markets-api/fetch-markets-guide
+
+        :param dict [params]: extra parameters specific to the exchange API endpoint
+        :param int [params.limit]: page size(at most 100)
+        :param str [params.after_cursor]: the next_cursor of the previous page
+        :returns dict: {"markets": [...], "next_cursor": "..."}(no next_cursor on the last page)
+        """
+        return await self.request('markets/keyset', ['gamma', 'public'], 'GET', self.extend({'api_type': 'gamma'}, params))
+
     async def gamma_public_get_markets_id(self, params={}):
         """
         fetches a specific market by ID from Gamma API
@@ -3789,6 +3922,148 @@ class polymarket(Exchange, ImplicitAPI):
         remainingParams = self.extend({'api_type': 'gamma'}, self.omit(params, 'id'))
         return await self.request(path, ['gamma', 'public'], 'GET', remainingParams)
 
+    async def data_v2_request(self, path: str, params={}):
+        """
+        calls a Data API v2 endpoint and returns rows in the v1 shape the parsers expect
+
+        https://docs.polymarket.com/v2-migration
+
+        v2 differences handled here: {"data": ..., "pagination": {"next_cursor", "has_more"}} envelope, snake_case
+        fields(some renamed), cursor instead of offset paging(v1 offset is emulated by following cursors),
+        limit <= 1000, market -> condition, /closed-positions -> /positions?status=CLOSED, /traded -> /user-stats
+        (traded becomes the number of trades, v2 has no count of markets traded). v2 ignores sizeThreshold,
+        redeemable and mergeable, so these filters are applied to each page as it arrives.
+        :param str path: v1 endpoint name
+        :param dict [params]: v1 style parameters
+        :returns dict|dict[]: response data
+        """
+        options = self.safe_dict(self.options, 'dataApi', {})
+        offset = self.safe_integer(params, 'offset', 0)
+        params = self.omit(params, ['offset'])
+        if 'market' in params:
+            market = params['market']
+            params = self.omit(params, 'market')
+            condition = ','.join(market) if isinstance(market, list) else market
+            if condition:
+                params['condition'] = condition
+        v2Path = path
+        if path == 'closed-positions':
+            v2Path = 'positions'
+            params = self.extend(params, {'status': 'CLOSED'})
+        elif path == 'traded':
+            v2Path = 'user-stats'
+        paged = path in ['positions', 'trades', 'activity', 'closed-positions']
+        if not paged:
+            response = await self.request(v2Path, ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+            data = self.safe_value(response, 'data', response) if isinstance(response, dict) else response
+            if path == 'traded':
+                # v1 counted markets traded; v2 /user-stats only has the number of trades
+                return {'user': self.safe_string(params, 'user'), 'traded': self.safe_integer(data, 'trades', 0) if data is not None else 0}
+            if path == 'oi' and isinstance(data, list):
+                data = [self.extend(self.omit(row, 'condition_id'), {'market': self.safe_string(row, 'condition_id')}) for row in data]
+            return self.data_v2_to_v1(data, self.data_v2_renames(path)) if data is not None else []
+        sizeThreshold = None
+        redeemableOnly = False
+        hideRedeemable = False
+        mergeableOnly = False
+        if path == 'positions':
+            sizeThreshold = self.safe_number(params, 'sizeThreshold', 1)
+            redeemableOnly = self.safe_bool(params, 'redeemable', False)
+            hideRedeemable = self.safe_bool(options, 'hideRedeemablePositions', False)
+            mergeableOnly = self.safe_bool(params, 'mergeable', False)
+        params = self.omit(params, ['sizeThreshold', 'redeemable', 'mergeable'])
+        pageSize = self.safe_integer(options, 'pageSize', 500)
+        if path == 'positions' or path == 'closed-positions':
+            pageSize = self.safe_integer(options, 'positionsPageSize', 100)
+        limit = self.safe_integer(params, 'limit')
+        # an explicit limit means one v1 page(offset, offset + limit); trades and activity were never followed
+        wanted = None
+        if limit is not None:
+            wanted = offset + limit
+        elif offset > 0 or path == 'trades' or path == 'activity':
+            limit = pageSize
+            wanted = offset + limit
+        if wanted is not None and path != 'positions':
+            requestLimit = min(wanted, 1000)
+        elif wanted is not None:
+            # rows are filtered client-side: request full pages and slice at the end
+            requestLimit = min(max(wanted, pageSize), 1000)
+        else:
+            requestLimit = min(pageSize, 1000)
+        params = self.extend(params, {'limit': requestLimit})
+        maxRows = self.safe_integer(options, 'maxRows', 5000)
+        maxPages = self.safe_integer(options, 'maxPages', 100)
+        pages = 0
+        rows = []
+        while True:
+            response = await self.request(v2Path, ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+            pages += 1
+            data = self.safe_value(response, 'data', response) if isinstance(response, dict) else response
+            pageRows = self.data_v2_to_v1(data if isinstance(data, list) else [], self.data_v2_renames(path))
+            if path == 'positions':
+                # v1 hid dust(sizeThreshold, default 1) on the server
+                if redeemableOnly:
+                    pageRows = [row for row in pageRows if self.safe_bool(row, 'redeemable', False)]
+                elif hideRedeemable:
+                    pageRows = [row for row in pageRows if not self.safe_bool(row, 'redeemable', False)]
+                if mergeableOnly:
+                    pageRows = [row for row in pageRows if self.safe_bool(row, 'mergeable', False)]
+                if sizeThreshold:
+                    pageRows = [row for row in pageRows if (self.safe_number(row, 'size') or 0) >= sizeThreshold]
+            rows = self.array_concat(rows, pageRows)
+            pagination = self.safe_dict(response, 'pagination', {})
+            cursor = self.safe_string(pagination, 'next_cursor')
+            if not cursor or self.safe_bool(pagination, 'has_more') is False or pages >= maxPages:
+                break
+            if wanted is not None and len(rows) >= wanted:
+                break
+            if wanted is None and len(rows) >= maxRows:
+                break
+            params = self.extend(params, {'cursor': cursor})
+        if wanted is not None:
+            return rows[offset:wanted]
+        return rows[:maxRows]
+
+    def data_v2_renames(self, path: str) -> dict:
+        """
+        v1 names of the v2 fields that are not a plain snake_case to camelCase conversion, per v1 endpoint
+        :param str path: v1 endpoint name
+        :returns dict: camelCase v2 key -> v1 key
+        """
+        if path == 'holders':
+            return {'tokenId': 'token'}
+        if path == 'positions' or path == 'closed-positions':
+            return {
+                'tokenId': 'asset',
+                'currentSize': 'size',
+                'currentPrice': 'curPrice',
+                'entryCostUsdc': 'initialValue',
+                'unrealizedPnl': 'cashPnl',
+                'totalSize': 'totalBought',
+                'oppositeTokenId': 'oppositeAsset',
+            }
+        return {'tokenId': 'asset'}
+
+    def data_v2_to_v1(self, value: Any, renames: dict = None) -> Any:
+        """
+        converts Data API v2 snake_case rows to v1 camelCase fields
+        :param dict|dict[] value: v2 data
+        :param dict [renames]: camelCase v2 key -> v1 key, see data_v2_renames
+        :returns dict|dict[]: the same data with v1 keys
+        """
+        if renames is None:
+            renames = {}
+        if isinstance(value, list):
+            return [self.data_v2_to_v1(item, renames) for item in value]
+        if isinstance(value, dict):
+            result = {}
+            for key, item in value.items():
+                parts = key.split('_')
+                camelKey = parts[0] + ''.join([part[:1].upper() + part[1:] for part in parts[1:]])
+                result[self.safe_string(renames, camelKey, camelKey)] = self.data_v2_to_v1(item, renames) if isinstance(item, (dict, list)) else item
+            return result
+        return value
+
     async def data_public_get_positions(self, params={}):
         """
         fetches current positions for a user from Data-API
@@ -3812,7 +4087,7 @@ class polymarket(Exchange, ImplicitAPI):
         user = self.safe_string(params, 'user')
         if user is None:
             raise ArgumentsRequired(self.id + ' dataPublicGetPositions() requires a user parameter')
-        return await self.request('positions', ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+        return await self.data_v2_request('positions', params)
 
     async def data_public_get_trades(self, params={}):
         """
@@ -3827,7 +4102,7 @@ class polymarket(Exchange, ImplicitAPI):
         :param int [params.offset]: offset for pagination
         :returns dict: response from the exchange
         """
-        return await self.request('trades', ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+        return await self.data_v2_request('trades', params)
 
     async def data_public_get_activity(self, params={}):
         """
@@ -3844,7 +4119,7 @@ class polymarket(Exchange, ImplicitAPI):
         user = self.safe_string(params, 'user')
         if user is None:
             raise ArgumentsRequired(self.id + ' dataPublicGetActivity() requires a user parameter')
-        return await self.request('activity', ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+        return await self.data_v2_request('activity', params)
 
     async def data_public_get_holders(self, params={}):
         """
@@ -3861,7 +4136,7 @@ class polymarket(Exchange, ImplicitAPI):
         market = self.safe_string(params, 'market')
         if market is None:
             raise ArgumentsRequired(self.id + ' dataPublicGetHolders() requires a market parameter')
-        return await self.request('holders', ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+        return await self.data_v2_request('holders', params)
 
     async def data_public_get_total_value(self, params={}):
         """
@@ -3876,7 +4151,7 @@ class polymarket(Exchange, ImplicitAPI):
         user = self.safe_string(params, 'user')
         if user is None:
             raise ArgumentsRequired(self.id + ' dataPublicGetTotalValue() requires a user parameter')
-        return await self.request('value', ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+        return await self.data_v2_request('value', params)
 
     async def data_public_get_closed_positions(self, params={}):
         """
@@ -3897,7 +4172,7 @@ class polymarket(Exchange, ImplicitAPI):
         user = self.safe_string(params, 'user')
         if user is None:
             raise ArgumentsRequired(self.id + ' dataPublicGetClosedPositions() requires a user parameter')
-        return await self.request('closed-positions', ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+        return await self.data_v2_request('closed-positions', params)
 
     async def data_public_get_traded(self, params={}):
         """
@@ -3912,7 +4187,7 @@ class polymarket(Exchange, ImplicitAPI):
         user = self.safe_string(params, 'user')
         if user is None:
             raise ArgumentsRequired(self.id + ' dataPublicGetTraded() requires a user parameter')
-        return await self.request('traded', ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+        return await self.data_v2_request('traded', params)
 
     async def data_public_get_open_interest(self, params={}):
         """
@@ -3937,7 +4212,7 @@ class polymarket(Exchange, ImplicitAPI):
             raise ArgumentsRequired(self.id + ' dataPublicGetOpenInterest() requires market to be a string or array of condition IDs')
         # API expects market in query params
         requestParams = self.extend({'market': marketArray}, self.omit(params, 'market'))
-        return await self.request('oi', ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, requestParams))
+        return await self.data_v2_request('oi', requestParams)
 
     async def data_public_get_live_volume(self, params={}):
         """
@@ -3952,7 +4227,7 @@ class polymarket(Exchange, ImplicitAPI):
         eventId = self.safe_integer(params, 'eventId')
         if eventId is None:
             raise ArgumentsRequired(self.id + ' dataPublicGetLiveVolume() requires an eventId parameter')
-        return await self.request('live-volume', ['data', 'public'], 'GET', self.extend({'api_type': 'data'}, params))
+        return await self.data_v2_request('live-volume', params)
 
     async def bridge_public_get_supported_assets(self, params={}):
         """
