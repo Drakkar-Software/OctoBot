@@ -19,17 +19,30 @@ from pathlib import Path
 from typing import Dict, List, Tuple, Any
 
 CCXT_PATH = '../../../../../../../ccxt'
+OCTOBOT_EXCHANGE_ICON_PATCH = (
+    "            'options': {\n"
+    "                'fetchMarkets': {",
+    "            'options': {\n"
+    "                'octobot': {\n"
+    "                    'urls': {\n"
+    "                        'icon': '/tentacle_media/tentacles/Trading/Exchange/polymarket/resources/polymarket.svg',\n"
+    "                    },\n"
+    "                },\n"
+    "                'fetchMarkets': {",
+)
 FILE_MAPPINGS: Dict[str, Dict[str, Any]] = {
     f'{CCXT_PATH}/python/ccxt/polymarket.py': {
         'destination': '../ccxt/polymarket_sync.py',
         'patches': [
             ('from ccxt.abstract.polymarket import ImplicitAPI', 'from .polymarket_abstract import ImplicitAPI'),
+            OCTOBOT_EXCHANGE_ICON_PATCH,
         ],
     },
     f'{CCXT_PATH}/python/ccxt/async_support/polymarket.py': {
         'destination': '../ccxt/polymarket_async.py',
         'patches': [
             ('from ccxt.abstract.polymarket import ImplicitAPI', 'from .polymarket_abstract import ImplicitAPI'),
+            OCTOBOT_EXCHANGE_ICON_PATCH,
         ],
     },
     f'{CCXT_PATH}/python/ccxt/pro/polymarket.py': {
