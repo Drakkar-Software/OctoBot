@@ -15,13 +15,19 @@
 #  License along with this library.
 import datetime
 import decimal
+import pathlib
 import unittest.mock as mock
 
 import pytest
 
 import octobot_trading.constants as trading_constants
+import octobot_trading.exchanges as exchanges
 import tentacles.Trading.Exchange.polymarket.polymarket_exchange as polymarket_exchange
 from tentacles.Trading.Exchange.polymarket.ccxt.polymarket_async import polymarket as PolymarketCCXT
+from tentacles.Trading.Exchange.polymarket.ccxt.polymarket_sync import polymarket as PolymarketSyncCCXT
+
+
+POLYMARKET_LOGO_URL = "/tentacle_media/tentacles/Trading/Exchange/polymarket/resources/polymarket.svg"
 
 
 def test_parse_end_date_returns_none_for_invalid_input():
@@ -127,6 +133,26 @@ def test_convert_portfolio_assets_merges_alias_into_existing_usdc():
 
 def test_convert_portfolio_assets_none_portfolio():
     assert polymarket_exchange._convert_portfolio_assets(None) is None
+
+
+def test_exchange_logo_metadata_is_served_by_octobot():
+    # Regression: ccxt metadata hotlinked https://polymarket.com/favicon.ico, making the
+    # browser contact the real Polymarket domain when rendering exchange logos.
+    for ccxt_class in (PolymarketCCXT, PolymarketSyncCCXT):
+        metadata = ccxt_class({}).describe()
+        assert metadata["options"]["octobot"]["urls"]["icon"] == POLYMARKET_LOGO_URL
+        assert "polymarket.com" not in metadata["options"]["octobot"]["urls"]["icon"]
+
+
+@pytest.mark.asyncio
+async def test_exchange_details_uses_octobot_hosted_logo():
+    details = await exchanges.get_exchange_details("polymarket", False, None, None)
+    assert details.logo_url == POLYMARKET_LOGO_URL
+
+
+def test_exchange_logo_resource_exists():
+    logo_path = pathlib.Path(polymarket_exchange.__file__).parent / "resources" / "polymarket.svg"
+    assert logo_path.is_file()
 
 
 @pytest.mark.asyncio

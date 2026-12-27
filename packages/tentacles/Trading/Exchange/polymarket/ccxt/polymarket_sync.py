@@ -354,6 +354,11 @@ class polymarket(Exchange, ImplicitAPI):
                 },
             },
             'options': {
+                'octobot': {
+                    'urls': {
+                        'icon': '/tentacle_media/tentacles/Trading/Exchange/polymarket/resources/polymarket.svg',
+                    },
+                },
                 'fetchMarkets': {
                     'active': True,  # only fetch active markets by default
                     'closed': False,
