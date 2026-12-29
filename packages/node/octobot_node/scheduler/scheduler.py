@@ -569,6 +569,8 @@ class Scheduler:
                 user_id=parent_user_id,
             )
         if workflow_status.status == dbos.WorkflowStatusString.SUCCESS.value:
+            # A DBOS SUCCESS only means that the workflow returned: automation errors are in its output.
+            # Only the latest child can have such an output, previous ones just scheduled the next iteration.
             if is_latest_child:
                 output_error = None
                 if workflow_status.output:

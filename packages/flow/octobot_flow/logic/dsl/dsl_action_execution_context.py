@@ -77,6 +77,9 @@ def _map_non_recallable_postpone_trading_error(
     )
 
 
+# An error handled here can have 2 outcomes:
+# - returned as an error status: the action is completed with an error, which stops the automation.
+# - raised: the action is not completed. The caller retries or postpones the iteration and keeps its state.
 def dsl_action_execution(func):
     async def _action_execution_error_handler_wrapper(
         self, action: octobot_flow.entities.DSLScriptActionDetails, **kwargs
@@ -138,6 +141,8 @@ def dsl_action_execution(func):
         except octobot_trading.errors.RetriableFailedRequest:
             raise
         except POSTPONE_ON_RECALLABLE_TRADING_ERRORS as err:
+            # Re-callable actions (ex: loop_until) are meant to be executed many times: trying again later is safe.
+            # Other actions (ex: creating an order) are not tried again, to avoid executing them twice.
             if _should_postpone_recallable_trading_error(self, action):
                 raise
             return _map_non_recallable_postpone_trading_error(action, err)

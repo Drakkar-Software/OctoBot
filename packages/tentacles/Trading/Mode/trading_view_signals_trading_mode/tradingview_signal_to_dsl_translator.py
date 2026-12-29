@@ -46,6 +46,8 @@ class TradingViewSignalToDSLTranslator:
                 f"not found in parsed data: {parsed_data}"
             )
         price = parsed_data.get(trading_view_signals_trading.TradingViewSignalsTradingMode.PRICE_KEY)
+        # For buy and sell signals, the DSL keyword is the order type and the signal becomes the side:
+        # "sell" + "limit" gives limit('sell', ...). Other signals have their own keyword.
         default_order_type = "market" if price is None else "limit"
         order_type = parsed_data.get(trading_view_signals_trading.TradingViewSignalsTradingMode.ORDER_TYPE_SIGNAL, default_order_type).casefold()
         if order_type == trading_view_signals_trading.TradingViewSignalsTradingMode.STOP_SIGNAL.lower():
@@ -152,6 +154,8 @@ class TradingViewSignalToDSLTranslator:
         operator_class: dsl_interpreter.Operator,
         params: dict[str, typing.Any]
     ) -> dict[str, typing.Any]:
+        # Drop TAKE_PROFIT_PRICE_1, TAKE_PROFIT_PRICE_2, etc: they are merged into a single list under the
+        # unnumbered key at the end of this method.
         result = {
             k: v 
             for k, v in params.items() 

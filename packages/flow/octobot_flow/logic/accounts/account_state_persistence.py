@@ -133,6 +133,8 @@ def persist_account_trading(
     except collection_errors.CollectionNoDataError:
         # Abnormal: AccountTradingState must be created with the account, not invent here.
         raise
+    # Orders and positions are a snapshot: replace them, as missing ones are closed.
+    # Trades and transactions are a history: merge them, as the given ones can be only the latest.
     account_trading = trading_state.account_trading
     account_trading.orders = [
         orders_protocol.to_protocol_order(_normalize_order_for_protocol(order))

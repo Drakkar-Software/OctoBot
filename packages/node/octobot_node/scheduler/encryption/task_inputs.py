@@ -70,6 +70,7 @@ def decrypt_task_content(content: str, metadata: Optional[str] = None, user_ecds
     except Exception as e:
         raise MetadataParsingError(f"Failed to decode base64-encoded data: {e}")
 
+    # Must be the same concatenation as data_to_sign in encrypt_task_content and in the web interface.
     data_to_verify = content_bytes + encrypted_aes_key + iv
     # Browser-submitted tasks are signed with USER_ECDSA_PRIVATE; server-generated tasks with SERVER_ECDSA_PRIVATE.
     # Per-task key takes precedence; falls back to the global env-var, then tries the server's own ECDSA key.
