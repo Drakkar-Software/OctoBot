@@ -406,6 +406,7 @@ def _fill_protocol_automation_state(
     trades: typing.Optional[list[protocol_models.TradeSummary]] = None
     positions: typing.Optional[list[protocol_models.PositionSummary]] = None
     if exchange_elements:
+        # There is no explicit trading type in the state: an account with positions is considered a futures one.
         portfolio = exchange_elements.portfolio
         positions = _position_summaries(exchange_elements.positions) or None
         if portfolio.content:

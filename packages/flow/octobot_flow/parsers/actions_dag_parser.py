@@ -306,6 +306,8 @@ class ActionsDAGParserParams(octobot_commons.dataclasses.MinimizableDataclass):
             raise octobot_flow.errors.InvalidAutomationActionError(
                 f"Invalid blockchain: {blockchain}"
             ) from err
+        # All keys are given to the wallet class, which only keeps those it knows
+        # (create_*_specific_config): simulator assets are therefore harmless for real wallets.
         simulator_config = {
             blockchain_wallets_simulator.BlockchainWalletSimulatorConfigurationKeys.ASSETS.value: {
                 self.BLOCKCHAIN_FROM_ASSET: self.BLOCKCHAIN_FROM_AMOUNT,
@@ -322,6 +324,8 @@ class ActionsDAGParserParams(octobot_commons.dataclasses.MinimizableDataclass):
         )
 
     def _create_generic_blockchain_wallet_specific_config(self, blockchain: str) -> dict:
+        # BLOCKCHAIN_FROM_FILENAME becomes "filename", BLOCKCHAIN_TO_PRIVATE_KEY becomes "private_key", etc.
+        # Any blockchain other than BLOCKCHAIN_FROM uses the BLOCKCHAIN_TO_* params, including BLOCKCHAIN_BALANCE.
         is_blockchain_from = blockchain == self.BLOCKCHAIN_FROM
         prefix = "BLOCKCHAIN_FROM_" if is_blockchain_from else "BLOCKCHAIN_TO_"
         return {
@@ -333,6 +337,8 @@ class ActionsDAGParserParams(octobot_commons.dataclasses.MinimizableDataclass):
     def _resolve_param_dependencies(self) -> None:
         valid_field_names = frozenset(self.get_field_names())
         field_list = dataclasses.fields(self)
+        # A param_dependency can target a field that is itself a param_dependency. Each round resolves at
+        # least one link of the chains, so more rounds than fields can only mean that there is a cycle.
         max_rounds = len(field_list) + 1
         for _ in range(max_rounds):
             progressed = False
@@ -355,6 +361,7 @@ class ActionsDAGParserParams(octobot_commons.dataclasses.MinimizableDataclass):
                 progressed = True
             if not progressed:
                 break
+        # Values that are still references at this point belong to a cycle.
         for field in field_list:
             value = getattr(self, field.name)
             if isinstance(value, str) and value.startswith(PARAM_DEPENDENCY_PREFIX):
@@ -688,6 +695,8 @@ class ActionsDAGParser:
             )
         # force the use of keyword form for the exchange_order_id parameter to resolve the dependency
         fetch_order = f"fetch_order('{self.params.ORDER_SYMBOL}', exchange_order_id='{self.params.ORDER_EXCHANGE_ID}')"
+        # fetch_order returns None when the order can't be found: value_if is then not true and the loop continues.
+        # A missing status is considered open for the same reason.
         selector = (
             f"value_if({fetch_order}, "
             f"\"get({commons_constants.LOCAL_VALUE_PLACEHOLDER}, 'status', '{trading_enums.OrderStatus.OPEN.value}') "
@@ -713,6 +722,7 @@ class ActionsDAGParser:
             )
         blockchain_params = self.params.get_blockchain_and_wallet_descriptors_for_balance_check()
         wallet_params = dataclasses.asdict(blockchain_params)
+        # This compares the total balance of the address, not the amount received since the loop started.
         wallet_check = tradingview_signal_to_dsl_translator.TradingViewSignalToDSLTranslator.translate_keyword_and_params(
             "blockchain_wallet_balance",
             wallet_params,
@@ -837,12 +847,15 @@ class ActionsDAGParser:
         result = dsl_script
         placeholder = commons_constants.UNRESOLVED_PARAMETER_PLACEHOLDER
         for dsl_key, _, __, source_literal in refs:
+            # The reference was translated like any other value: look for its literal in the script.
             literal_repr = repr(source_literal)
             kw_form = f"{dsl_key}={literal_repr}"
             kw_placeholder = f"{dsl_key}={placeholder}"
             if kw_form in result:
                 result = result.replace(kw_form, kw_placeholder)
             elif literal_repr in result:
+                # Positional value: only its literal can locate it, so it has to be unique in the script.
+                # Otherwise the placeholder could be bound to the wrong parameter.
                 count = result.count(literal_repr)
                 if count != 1:
                     raise octobot_flow.errors.InvalidAutomationActionError(

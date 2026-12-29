@@ -50,6 +50,8 @@ def encrypted_task(
                 logger.error(f"Failed to decrypt content: {e}")
         yield task
     finally:
+        # From here, neither the task nor the result may contain clear data: the task is reused as input of the
+        # next iteration and the result is returned by the step, and DBOS persists both.
         # Restore original content if it was modified
         if task.content != original_content:
             task.content = original_content

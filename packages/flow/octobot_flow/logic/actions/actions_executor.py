@@ -243,6 +243,10 @@ class ActionsExecutor:
         dsl_executor: "octobot_flow.logic.dsl.DSLExecutor",
         signal: str,
     ) -> tuple[typing.Optional[octobot_flow.entities.DSLScriptActionDetails], typing.Optional[octobot_commons.dsl_interpreter.DSLCallResult], int]:
+        # Look for the first DAG action that is waiting to be called again and whose operator handles this signal
+        # (ex: a running OctoBot process to stop), then execute it right away with the signal.
+        # Actions are searched in the whole DAG because the signal can come from a priority action, which is
+        # not part of the DAG.
         self._automation.actions_dag.resolve_dsl_scripts(self._automation.actions_dag.actions)
         operators_by_name: typing.Optional[
             dict[str, typing.Type[octobot_commons.dsl_interpreter.Operator]]
@@ -251,6 +255,7 @@ class ActionsExecutor:
             if not isinstance(dag_action, octobot_flow.entities.DSLScriptActionDetails):
                 continue
             re_payload = self._re_calling_payload_for_execution_stop(dag_action)
+            # No re-calling payload: this action is either completed or was never executed.
             if re_payload is None or not isinstance(re_payload, dict):
                 continue
             try:
